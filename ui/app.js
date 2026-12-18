@@ -114,14 +114,47 @@
   }
 
   // ---- API -----------------------------------------------------------------
-  async function api(path, { method = "GET", body } = {}) {
+  // The local service mints a fresh x-api-monitor-key on every start. If
+  // Magpie restarted its plugin host, the already-open page still carries the
+  // old key and every call answers 401. Reload once to pick up the new page
+  // (which embeds the current key); the sessionStorage guard stops a loop if
+  // the service itself is refusing everything.
+  const KEY_RETRY_KEY = "api-monitor.key-retry-at";
+  function canRetryKey() {
+    try {
+      const at = Number(sessionStorage.getItem(KEY_RETRY_KEY) || 0);
+      return !at || Date.now() - at > 10_000;
+    } catch {
+      return false;
+    }
+  }
+  function markKeyRetry() {
+    try {
+      sessionStorage.setItem(KEY_RETRY_KEY, String(Date.now()));
+    } catch {
+      /* storage unavailable */
+    }
+  }
+
+  async function api(path, { method = "GET", body, timeoutMs = 0 } = {}) {
     const headers = { "x-api-monitor-key": KEY };
     if (body !== undefined) headers["content-type"] = "application/json";
-    const res = await fetch(path, {
-      method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
+    let signal;
+    if (timeoutMs > 0) signal = AbortSignal.timeout(timeoutMs);
+    let res;
+    try {
+      res = await fetch(path, {
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal,
+      });
+    } catch (e) {
+      const timedOut = e?.name === "TimeoutError" || e?.name === "AbortError";
+      const err = new Error(timedOut ? `请求超时（${Math.round(timeoutMs / 1000)} 秒）` : `无法连接本地服务：${e?.message || e}`);
+      err.status = 0;
+      throw err;
+    }
     const text = await res.text();
     let data = null;
     try {
@@ -130,11 +163,26 @@
       data = null;
     }
     if (!res.ok) {
-      const err = new Error(data?.error || `请求失败（HTTP ${res.status}）`);
+      const msg =
+        res.status === 401
+          ? "页面访问凭据已过期（本地服务已重启）"
+          : data?.error || `请求失败（HTTP ${res.status}）`;
+      const err = new Error(msg);
       err.status = res.status;
       throw err;
     }
     return data;
+  }
+
+  // On a 401 from a restarted service, reload the page once (it re-reads the
+  // injected key). Returns true when a reload was started.
+  function recoverKeyIfPossible(err) {
+    if (err?.status !== 401 || !canRetryKey()) return false;
+    markKeyRetry();
+    hideBanner();
+    // Replace the page with the fresh document that carries the new key.
+    location.reload();
+    return true;
   }
 
   // ---- load ----------------------------------------------------------------
@@ -156,7 +204,9 @@
       }
       renderAll();
       hideBanner();
+      clearKeyRetryGuard();
     } catch (e) {
+      if (recoverKeyIfPossible(e)) return;
       showBanner("无法读取看板数据", e?.message || String(e), "重试", () => load({ force: true }));
     } finally {
       state.busy = false;
@@ -177,6 +227,17 @@
     state.pollTimer = setTimeout(() => {
       if (document.visibilityState === "visible") load();
     }, 30_000);
+  }
+
+  // Server restarts mint a new x-api-monitor-key; the already-rendered page
+  // still holds the old one. A successful reload clears the guard so the next
+  // restart can recover again.
+  function clearKeyRetryGuard() {
+    try {
+      sessionStorage.removeItem(KEY_RETRY_KEY);
+    } catch {
+      /* storage unavailable */
+    }
   }
 
   function showBanner(title, text, actionLabel, onAction) {
@@ -902,20 +963,42 @@
       const key = $("inpKey").value.trim();
       const name = $("inpName").value.trim();
       const status = $("manualStatus");
+      if (!origin || !key) {
+        status.textContent = "请填写中转站地址与 API Key";
+        status.classList.add("is-error");
+        return;
+      }
       status.classList.remove("is-error");
       status.textContent = "正在检测…";
       $("btnManualSave").disabled = true;
       try {
-        await api("/api/stations/manual", { method: "POST", body: { origin, key, name } });
+        // The POST returns the freshly loaded station list, so no second
+        // full reload is needed here.
+        const data = await api(`/api/stations/manual?days=${state.days}`, {
+          method: "POST",
+          body: { origin, key, name },
+          timeoutMs: 45_000,
+        });
         $("inpOrigin").value = "";
         $("inpKey").value = "";
         $("inpName").value = "";
         status.textContent = "已添加";
+        if (data?.stations) {
+          state.data = data;
+          if (!state.selectedId || !data.stations.some((s) => s.id === state.selectedId)) {
+            state.selectedId = pickDefaultStation(data.stations)?.id || "";
+            state.selectedDate = "";
+          }
+          renderAll();
+          hideBanner();
+        }
         await loadManual();
-        await load({ force: true });
       } catch (err) {
         status.textContent = err.message || String(err);
         status.classList.add("is-error");
+        if (!recoverKeyIfPossible(err)) {
+          /* keep the dialog open so the fields stay filled */
+        }
       } finally {
         $("btnManualSave").disabled = false;
       }
