@@ -253,6 +253,16 @@
       <ul id="recentList" class="recent-list"></ul>
     </section>
 
+    <section class="card admin-card" id="adminCard" aria-labelledby="adminTitle" hidden>
+      <div class="card-head">
+        <h3 id="adminTitle">管理面板</h3>
+        <span id="adminNote" class="panel-note"></span>
+        <span class="spacer"></span>
+        <button id="btnAdminConfig" class="btn" type="button">配置凭据</button>
+      </div>
+      <div id="adminBody" class="admin-body"></div>
+    </section>
+
     <section class="card quick-card" aria-labelledby="quickTitle">
       <div class="card-head"><h3 id="quickTitle">快捷操作</h3></div>
       <div class="quick-grid">
@@ -261,6 +271,13 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
           </span>
           <span class="quick-text"><b>添加中转站</b><span>手动填写地址与 API Key</span></span>
+          <span class="quick-arrow" aria-hidden="true">›</span>
+        </button>
+        <button id="quickAdmin" class="quick-item" type="button">
+          <span class="quick-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 4v5c0 4.2-2.8 7.6-7 9-4.2-1.4-7-4.8-7-9V7l7-4z"/><path d="M9 12l2 2 4-4"/></svg>
+          </span>
+          <span class="quick-text"><b>管理凭据</b><span>系统访问令牌 · 只读查看令牌与路由</span></span>
           <span class="quick-arrow" aria-hidden="true">›</span>
         </button>
         <button id="quickRefresh" class="quick-item" type="button">
@@ -318,6 +335,43 @@
           <div class="form-foot">
             <span id="manualStatus" class="status" role="status" aria-live="polite"></span>
             <button id="btnManualSave" class="btn primary" type="submit">添加并检测</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="adminDialog" class="sheet" aria-labelledby="adminTitle2">
+    <div>
+      <div class="sheet-head">
+        <h2 id="adminTitle2">管理凭据</h2>
+        <button id="btnAdminClose" class="btn icon" type="button" aria-label="关闭">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>
+        </button>
+      </div>
+      <div class="sheet-body">
+        <p class="sheet-hint">在 a6「个人设置 → 安全设置 → 系统访问令牌」生成访问令牌，并填写个人设置页的用户 ID。凭据只保存在本机（0600 文件），管理面板仅做只读查询（GET）；不会创建、修改或删除任何令牌与路由。</p>
+        <div id="adminList" class="manual-list"></div>
+        <form id="adminForm" class="manual-form" autocomplete="off">
+          <div class="field">
+            <label for="inpAdminOrigin">中转站地址</label>
+            <input id="inpAdminOrigin" name="origin" type="url" placeholder="https://a6api.cc" spellcheck="false" required>
+          </div>
+          <div class="field">
+            <label for="inpAdminToken">系统访问令牌</label>
+            <input id="inpAdminToken" name="accessToken" type="password" placeholder="粘贴系统访问令牌" spellcheck="false" required>
+          </div>
+          <div class="field">
+            <label for="inpAdminUser">用户 ID</label>
+            <input id="inpAdminUser" name="userId" type="text" inputmode="numeric" placeholder="例如：19820" spellcheck="false" required>
+          </div>
+          <div class="field">
+            <label for="inpAdminName">名称（可选）</label>
+            <input id="inpAdminName" name="name" type="text" placeholder="例如：A6" spellcheck="false">
+          </div>
+          <div class="form-foot">
+            <span id="adminStatus" class="status" role="status" aria-live="polite"></span>
+            <button id="btnAdminSave" class="btn primary" type="submit">验证并保存</button>
           </div>
         </form>
       </div>

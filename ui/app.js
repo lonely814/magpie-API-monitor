@@ -40,6 +40,7 @@
     busy: false,
     pollTimer: 0,
     manual: [],
+    adminAccounts: [],
   };
 
   // ---- formatting ----------------------------------------------------------
@@ -333,6 +334,7 @@
     renderBreakdown(data.stations || []);
     renderModels();
     renderRecent();
+    renderAdmin();
   }
 
   function renderHeader(stations) {
@@ -740,6 +742,7 @@
     renderBreakdown(state.data?.stations || []);
     renderModels();
     renderRecent();
+    renderAdmin();
   }
 
   // ---- render: models ------------------------------------------------------
@@ -1005,6 +1008,229 @@
     });
   }
 
+  // ---- management panel (read-only) -----------------------------------------
+  function renderAdmin() {
+    const st = selectedStation();
+    const card = $("adminCard");
+    const body = $("adminBody");
+    if (!card || !body) return;
+    const admin = st?.admin;
+    if (!admin) {
+      card.hidden = true;
+      body.innerHTML = "";
+      return;
+    }
+    card.hidden = false;
+    // A saved credential whose fetch failed: show the error and offer config.
+    if (!admin.ok && (!admin.account || admin.ok === false)) {
+      $("adminNote").textContent = admin.origin || st.origin;
+      const errs = Array.isArray(admin.errors) ? admin.errors : [];
+      body.innerHTML = `<div class="empty-text">${escapeHtml(errs[0]?.message || "无法读取管理数据，请检查系统访问令牌与用户 ID")}</div>`;
+      return;
+    }
+    $("adminNote").textContent = `${admin.account?.displayName || admin.account?.username || "账户"}${admin.account?.group ? " · " + admin.account.group : ""} · 只读`;
+    const acc = admin.account || {};
+    const tokenRows = (admin.tokens || []).slice(0, 20);
+    const poolRows = (admin.pools || []).slice(0, 12);
+    const pinRows = (admin.pins || []).slice(0, 12);
+    const logRows = (admin.logs || []).slice(0, 12);
+    const modelRows = (admin.usage || []).slice(0, 10);
+    const empty = (t) => `<div class="admin-empty">${escapeHtml(t)}</div>`;
+    const errNote = admin.errors?.length ? `<div class="bd-err">${escapeHtml(admin.errors[0].message)}</div>` : "";
+
+    body.innerHTML = `
+      <div class="admin-summary">
+        <span class="pill">账户余额 <b>${escapeHtml(fmtCost(acc.quotaUsd))}</b></span>
+        <span class="pill">已用额度 <b>${escapeHtml(fmtCost(acc.usedQuotaUsd))}</b></span>
+        <span class="pill">累计请求 <b>${escapeHtml(fmtInt(acc.requestCount))}</b></span>
+        <span class="pill">区间消费 <b>${escapeHtml(fmtCost(admin.period?.quotaUsd))}</b></span>
+        <span class="pill">RPM <b>${escapeHtml(fmtInt(admin.period?.rpm))}</b></span>
+        <span class="pill">TPM <b>${escapeHtml(fmtTokens(admin.period?.tpm))}</b></span>
+      </div>
+      ${errNote}
+      <div class="admin-grid">
+        <div class="admin-block">
+          <h4>转发令牌 <span>${escapeHtml(String(admin.tokenTotal ?? (admin.tokens || []).length))}</span></h4>
+          ${
+            tokenRows.length
+              ? `<div class="table-wrap"><table class="data admin-table">
+                  <thead><tr><th>名称</th><th>密钥</th><th>状态</th><th class="num">剩余</th><th class="num">已用</th></tr></thead>
+                  <tbody>${tokenRows
+                    .map(
+                      (t) => `<tr>
+                        <td>${escapeHtml(t.name)}</td>
+                        <td class="model">${escapeHtml(t.keyMasked)}</td>
+                        <td>${escapeHtml(t.statusLabel)}</td>
+                        <td class="num">${t.unlimited ? "不限" : escapeHtml(fmtCost(t.remainUsd))}</td>
+                        <td class="num">${escapeHtml(fmtCost(t.usedUsd))}</td>
+                      </tr>`,
+                    )
+                    .join("")}</tbody></table></div>`
+              : empty("暂无令牌数据")
+          }
+        </div>
+        <div class="admin-block">
+          <h4>路由池 <span>${escapeHtml(String(admin.poolTotal ?? (admin.pools || []).length))}</span></h4>
+          ${
+            poolRows.length
+              ? `<ul class="admin-list">${poolRows
+                  .map(
+                    (p) => `<li><span class="al-main">${escapeHtml(p.model)} <em>${escapeHtml(p.tokenName)}</em></span><span class="al-side">${escapeHtml(p.health || "—")} · ${escapeHtml(String(p.activeChannels))}/${escapeHtml(String(p.channels))} 渠道</span></li>`,
+                  )
+                  .join("")}</ul>`
+              : empty("暂无路由池")
+          }
+        </div>
+        <div class="admin-block">
+          <h4>固定渠道 <span>${escapeHtml(String((admin.pins || []).length))}</span></h4>
+          ${
+            pinRows.length
+              ? `<ul class="admin-list">${pinRows
+                  .map(
+                    (p) => `<li><span class="al-main">${escapeHtml(p.model)} <em>${escapeHtml(p.tokenName)}</em></span><span class="al-side">${escapeHtml(p.channelName || "渠道 " + p.channelId)} · ${escapeHtml(p.effective ? "生效" : "未生效")}</span></li>`,
+                  )
+                  .join("")}</ul>`
+              : empty("暂无固定渠道")
+          }
+        </div>
+        <div class="admin-block">
+          <h4>用量汇总（按模型） <span>${escapeHtml(String(modelRows.length))}</span></h4>
+          ${
+            modelRows.length
+              ? `<ul class="admin-list">${modelRows
+                  .map(
+                    (m) => `<li><span class="al-main">${escapeHtml(m.model)}</span><span class="al-side">${escapeHtml(fmtInt(m.requests))} 次 · ${escapeHtml(fmtTokens(m.totalTokens))} · ${escapeHtml(fmtCost(m.quotaUsd))}</span></li>`,
+                  )
+                  .join("")}</ul>`
+              : empty("暂无用量汇总")
+          }
+        </div>
+        <div class="admin-block admin-block-wide">
+          <h4>近期消费日志 <span>${escapeHtml(String(admin.logTotal ?? (admin.logs || []).length))}</span></h4>
+          ${
+            logRows.length
+              ? `<div class="table-wrap"><table class="data admin-table">
+                  <thead><tr><th>时间</th><th>模型</th><th>令牌</th><th class="num">Token</th><th class="num">扣费</th></tr></thead>
+                  <tbody>${logRows
+                    .map(
+                      (l) => `<tr>
+                        <td>${escapeHtml(fmtDateTime(l.at))}</td>
+                        <td class="model">${escapeHtml(l.model)}</td>
+                        <td>${escapeHtml(l.tokenName)}</td>
+                        <td class="num">${escapeHtml(fmtInt(l.totalTokens))}</td>
+                        <td class="num actual">${escapeHtml(fmtCost(l.quotaUsd))}</td>
+                      </tr>`,
+                    )
+                    .join("")}</tbody></table></div>`
+              : empty("暂无消费日志")
+          }
+        </div>
+      </div>`;
+  }
+
+  async function loadAdminAccounts() {
+    try {
+      const doc = await api("/api/admin/accounts");
+      state.adminAccounts = Array.isArray(doc?.accounts) ? doc.accounts : [];
+    } catch {
+      state.adminAccounts = [];
+    }
+    renderAdminList();
+  }
+
+  function renderAdminList() {
+    const host = $("adminList");
+    if (!host) return;
+    if (!state.adminAccounts.length) {
+      host.innerHTML = `<div class="manual-empty">还没有配置管理凭据。</div>`;
+      return;
+    }
+    host.innerHTML = state.adminAccounts
+      .map(
+        (a) => `
+        <div class="manual-item">
+          <div class="mi-name">${escapeHtml(a.name || a.origin)}</div>
+          <div class="mi-origin">${escapeHtml(a.origin)} · 用户 ${escapeHtml(String(a.userId))}</div>
+          <div class="mi-key">${escapeHtml(a.tokenMasked || "")}</div>
+          <button type="button" class="btn icon mi-del" data-del-admin="${escapeHtml(a.origin)}" aria-label="删除 ${escapeHtml(a.name || a.origin)}" title="删除">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>
+          </button>
+        </div>`,
+      )
+      .join("");
+    for (const el of host.querySelectorAll("[data-del-admin]")) {
+      el.addEventListener("click", async () => {
+        const origin = el.getAttribute("data-del-admin");
+        el.disabled = true;
+        try {
+          await api(`/api/admin/accounts?origin=${encodeURIComponent(origin)}`, { method: "DELETE" });
+          await loadAdminAccounts();
+          await load({ force: true });
+        } catch (e) {
+          $("adminStatus").textContent = e.message || String(e);
+          $("adminStatus").classList.add("is-error");
+        }
+      });
+    }
+  }
+
+  async function openAdminDialog() {
+    const dlg = $("adminDialog");
+    $("adminStatus").textContent = "";
+    $("adminStatus").classList.remove("is-error");
+    // Prefill the origin of the currently selected station, if any.
+    const st = selectedStation();
+    if (st && $("inpAdminOrigin") && !$("inpAdminOrigin").value) $("inpAdminOrigin").value = st.origin;
+    await loadAdminAccounts();
+    if (typeof dlg.showModal === "function") dlg.showModal();
+    else dlg.setAttribute("open", "");
+  }
+
+  function bindAdminDialog() {
+    const dlg = $("adminDialog");
+    $("btnAdminConfig")?.addEventListener("click", () => openAdminDialog());
+    $("quickAdmin")?.addEventListener("click", () => openAdminDialog());
+    $("btnAdminClose")?.addEventListener("click", () => (typeof dlg.close === "function" ? dlg.close() : dlg.removeAttribute("open")));
+    dlg.addEventListener("click", (e) => {
+      if (e.target === dlg) typeof dlg.close === "function" ? dlg.close() : dlg.removeAttribute("open");
+    });
+    $("adminForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const origin = $("inpAdminOrigin").value.trim();
+      const accessToken = $("inpAdminToken").value.trim();
+      const userId = Number($("inpAdminUser").value.trim());
+      const name = $("inpAdminName").value.trim();
+      const status = $("adminStatus");
+      if (!origin || !accessToken || !Number.isInteger(userId) || userId <= 0) {
+        status.textContent = "请填写中转站地址、系统访问令牌和数字用户 ID";
+        status.classList.add("is-error");
+        return;
+      }
+      status.classList.remove("is-error");
+      status.textContent = "正在验证…";
+      $("btnAdminSave").disabled = true;
+      try {
+        await api("/api/admin/accounts", {
+          method: "POST",
+          body: { origin, accessToken, userId, name },
+          timeoutMs: 20_000,
+        });
+        $("inpAdminToken").value = "";
+        $("inpAdminUser").value = "";
+        $("inpAdminName").value = "";
+        status.textContent = "已验证并保存";
+        await loadAdminAccounts();
+        await load({ force: true });
+      } catch (err) {
+        status.textContent = err.message || String(err);
+        status.classList.add("is-error");
+        recoverKeyIfPossible(err);
+      } finally {
+        $("btnAdminSave").disabled = false;
+      }
+    });
+  }
+
   // ---- boot ----------------------------------------------------------------
   bindMetric();
   bindRange();
@@ -1012,5 +1238,6 @@
   bindHeader();
   bindQuick();
   bindStationsDialog();
+  bindAdminDialog();
   load();
 })();

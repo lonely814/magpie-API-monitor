@@ -101,6 +101,8 @@ test("model: iCode model_stats map into the model table", () => {
 test("model: payload shape detection", () => {
   assert.equal(isIcodeUsage({ balance: 1, daily_usage: [] }), true);
   assert.equal(isIcodeUsage({ object: "list", total_usage: 1 }), false);
+  // a6 / new-api minimal /v1/usage is not an iCode payload
+  assert.equal(isIcodeUsage({ balance: 0.977312, object: "list", remaining: 0.977312, total_available: 0.977312, total_usage: 2.2688 }), false);
   assert.equal(isNewApiToken({ data: { object: "token_usage" } }), true);
   assert.equal(isNewApiToken({ data: { user_quota: { total_available: 1 } } }), true);
   assert.equal(isNewApiToken({ message: "ok" }), false);
@@ -506,6 +508,136 @@ test("server: log cache keeps rows that fall out of the relay's 1000-row window"
     assert.equal(st.period.requests, 2, "cached older row + fresh row are both counted");
     assert.equal(st.period.totalTokens, 10000 + 100 + 20000 + 200);
     assert.equal(st.today.requests, 1);
+  } finally {
+    await srv.close();
+    await relay.close();
+  }
+});
+
+// ---- a6 relay (New-API fork: free main key, paid extra key, minimal /v1/usage) ----
+
+test("server: a6 relay discovers with its paid key, reads log, balance from /v1/user/balance", async () => {
+  const relay = startMockRelay({
+    key: "sk-a6-paid-333333",
+    mode: "a6",
+    freeKey: "sk-a6-free-111111",
+  });
+  const addr = await relay.start();
+  const dir = mkdtempSync(path.join(tmpdir(), "apimon-"));
+  writeMagpieDir(dir, {
+    origin: addr.origin,
+    key: "sk-a6-free-111111",
+    extraKeys: [{ name: "6.3", key: "sk-a6-paid-333333" }],
+    host: `127.0.0.1:${addr.port}`,
+    name: "A6",
+    providerId: "a6",
+    accountModels: { [relay.fp("sk-a6-free-111111")]: ["gpt-6.2-sol"], [relay.fp("sk-a6-paid-333333")]: ["gpt-6.3-astra"] },
+  });
+  const srv = await boot(relay, dir);
+  try {
+    const r = await srv.get("/api/stations?days=7");
+    assert.equal(r.status, 200);
+    assert.equal(r.body.stations.length, 1, "free main key must not hide the provider");
+    const st = r.body.stations[0];
+    // Must be newapi, not iCode: a6's minimal /v1/usage has a numeric balance.
+    assert.equal(st.kind, "newapi");
+    // Paid key's log rows are read (plain model names without group prefix).
+    assert.equal(st.usageSource, "log+local", "free key falls back to local usage rows");
+    assert.equal(st.ok, true);
+    // Balance: /api/usage/token says unlimited_quota + total_available 0, so the
+    // real account balance comes from /v1/user/balance (USD).
+    assert.equal(st.balance.amount, 0.977312);
+    assert.equal(st.balanceSource, "user_balance");
+    // Real log cost: (11344 + 903) / 500000. Today mixes the paid key's relay
+    // rows (real cost) with the free key's local rows (no cost), so the model
+    // bucket carries no uniform cost and is reported as estimated.
+    const names = st.models.map((m) => m.model).sort();
+    assert.deepEqual(names, ["gpt-6.2-sol", "gpt-6.3-astra"], "plain model names, no synthetic key prefix");
+    assert.ok(st.models.find((m) => m.model === "gpt-6.3-astra").requests >= 2);
+    assert.equal(st.period.costEstimated, true);
+    // Lifetime spend from /v1/user/balance total_used (USD direct).
+    assert.equal(st.lifetime.actualCost, 0.022688);
+    // The free key's 403 is not surfaced as an error.
+    assert.ok(!st.errors.some((e) => e.key === "main" || e.code === "unsupported_key"));
+    assert.ok(st.keySummary.some((k) => k.unsupported));
+    assert.ok(!JSON.stringify(r.body).includes("sk-a6-paid-333333"));
+    assert.ok(!JSON.stringify(r.body).includes("sk-a6-free-111111"));
+  } finally {
+    await srv.close();
+    await relay.close();
+  }
+});
+
+test("server: a6 management panel uses system access token headers, read-only GETs", async () => {
+  const admin = { accessToken: "sys-access-token-abcdef123456", userId: 19820 };
+  const relay = startMockRelay({
+    key: "sk-a6-paid-333333",
+    mode: "a6",
+    freeKey: "sk-a6-free-111111",
+    admin,
+  });
+  const addr = await relay.start();
+  const dir = mkdtempSync(path.join(tmpdir(), "apimon-"));
+  writeMagpieDir(dir, {
+    origin: addr.origin,
+    key: "sk-a6-free-111111",
+    extraKeys: [{ name: "6.3", key: "sk-a6-paid-333333" }],
+    host: `127.0.0.1:${addr.port}`,
+    name: "A6",
+    providerId: "a6",
+  });
+  const srv = await boot(relay, dir);
+  try {
+    // Before configuring credentials there is no admin block.
+    const before = await srv.get("/api/stations?days=7");
+    assert.equal(before.body.stations[0].admin, undefined);
+
+    // Wrong token is rejected at save time.
+    const bad = await srv.post("/api/admin/accounts", { origin: addr.origin, accessToken: "wrong-token", userId: 19820 });
+    assert.equal(bad.status, 400);
+
+    const saved = await srv.post("/api/admin/accounts", {
+      origin: addr.origin,
+      accessToken: admin.accessToken,
+      userId: admin.userId,
+      name: "A6",
+    });
+    assert.equal(saved.status, 200);
+    assert.equal(saved.body.ok, true);
+    assert.equal(saved.body.account.tokenMasked.includes("••••"), true);
+    assert.ok(!JSON.stringify(saved.body).includes(admin.accessToken), "raw access token never leaves server");
+
+    const list = await srv.get("/api/admin/accounts");
+    assert.equal(list.body.accounts.length, 1);
+    assert.ok(!JSON.stringify(list.body).includes(admin.accessToken));
+
+    const r = await srv.get("/api/stations?days=7");
+    const st = r.body.stations[0];
+    assert.ok(st.admin && st.admin.ok);
+    assert.equal(st.admin.account.id, 19820);
+    assert.equal(st.admin.account.username, "oocc00");
+    // quota 488656 / 500000 = $0.977312; used 11344 / 500000 = $0.022688
+    assert.ok(Math.abs(st.admin.account.quotaUsd - 0.977312) < 1e-9);
+    assert.ok(Math.abs(st.admin.account.usedQuotaUsd - 0.022688) < 1e-9);
+    assert.equal(st.admin.tokens.length, 2);
+    assert.equal(st.admin.tokens[0].statusLabel, "启用");
+    assert.ok(st.admin.tokens[0].unlimited);
+    assert.equal(st.admin.pools[0].model, "gpt-6.3-astra");
+    assert.equal(st.admin.pools[0].activeChannels, 2);
+    assert.equal(st.admin.pins[0].channelName, "Channel ID 7000");
+    assert.equal(st.admin.logs.length, 2);
+    // 4528 / 500000 = $0.009056
+    assert.ok(Math.abs(st.admin.logs[0].quotaUsd - 4528 / 500000) < 1e-9);
+    assert.equal(st.admin.usage[0].model, "gpt-6.3-astra");
+    assert.ok(Math.abs(st.admin.period.quotaUsd - 11344 / 500000) < 1e-9);
+    // Every upstream call from the admin panel is a GET.
+    assert.ok(!relay.state.calls.some((c) => c.startsWith("POST") || c.startsWith("PUT") || c.startsWith("DELETE")));
+
+    const del = await srv.del(`/api/admin/accounts?origin=${encodeURIComponent(addr.origin)}`);
+    assert.equal(del.status, 200);
+    assert.equal(del.body.removed, true);
+    const after = await srv.get("/api/stations?days=7&refresh=1");
+    assert.equal(after.body.stations[0].admin, undefined);
   } finally {
     await srv.close();
     await relay.close();

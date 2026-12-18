@@ -28,9 +28,12 @@ export function startMockRelay({
   extraKeys = [],
   logRowsByKey = {},
   rateLimitAfter = 0,
+  freeKey = "",
+  admin = null,
 } = {}) {
   const state = { calls: [], mode, rateLimited: 0 };
   const validKeys = new Set([key, ...extraKeys.map((k) => (typeof k === "string" ? k : k.key))]);
+  const a6 = mode === "a6";
   const today = new Date();
   const dayKey = localKey(today.getTime());
   const start = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 0, 0, 0).getTime();
@@ -86,6 +89,46 @@ export function startMockRelay({
 
   function defaultLogItems(k) {
     const nowSec = Math.floor(Date.now() / 1000);
+    if (a6) {
+      // a6 rows: plain model names (no group prefix), rich `other` JSON.
+      return [
+        {
+          id: 1,
+          created_at: nowSec - 5,
+          type: 2,
+          model_name: "gpt-6.3-astra",
+          quota: 11344,
+          prompt_tokens: 153596,
+          completion_tokens: 188,
+          use_time: 8,
+          is_stream: true,
+          token_name: "20261219931",
+          group: "Channel unavailable",
+          route_type: "smart",
+          other: JSON.stringify({
+            cache_tokens: 323999,
+            frt: 7900,
+            reasoning_effort: "high",
+            request_path: "/v1/chat/completions",
+          }),
+        },
+        {
+          id: 2,
+          created_at: nowSec - 40,
+          type: 2,
+          model_name: "gpt-6.3-astra",
+          quota: 903,
+          prompt_tokens: 69258,
+          completion_tokens: 2640,
+          use_time: 40,
+          is_stream: true,
+          token_name: "20261219931",
+          group: "Channel unavailable",
+          route_type: "smart",
+          other: JSON.stringify({ cache_tokens: 54341, frt: 4669, reasoning_effort: "medium" }),
+        },
+      ];
+    }
     if (k === key) {
       return [
         {
@@ -136,6 +179,14 @@ export function startMockRelay({
     ];
   }
 
+  function freeBlocked(res) {
+    return json(res, 403, {
+      code: "free_token_endpoint_not_supported",
+      message: "The free key only supports text chat endpoints (/v1/chat/completions, /v1/completions, /v1/responses, /v1/messages)",
+      success: false,
+    });
+  }
+
   const server = createServer((req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
     const p = url.pathname;
@@ -143,6 +194,31 @@ export function startMockRelay({
     const auth = String(req.headers.authorization || "");
     const presented = auth.replace(/^Bearer\s+/i, "");
     const good = validKeys.has(presented);
+    const isFree = !!freeKey && presented === freeKey;
+
+    // a6 free-token keys reject every usage/billing endpoint with 403.
+    if (isFree) return freeBlocked(res);
+
+    // a6 management endpoints: Authorization: <raw access token> + New-Api-User.
+    if (admin && p.startsWith("/api/") && (p === "/api/user/self" || p.startsWith("/api/token/") || p === "/api/subscriptions" || p === "/api/marketplace/pins" || p.startsWith("/api/log/self") || p.startsWith("/api/data/self"))) {
+      if (auth !== admin.accessToken || String(req.headers["new-api-user"] || "") !== String(admin.userId)) {
+        return json(res, 401, { code: "dashboard_auth_access_token_invalid", message: "Unauthorized, invalid access token", success: false });
+      }
+      if (p === "/api/user/self") return json(res, 200, { success: true, message: "", data: { id: Number(admin.userId), username: "oocc00", display_name: "oocc00", group: "default", quota: 488656, used_quota: 11344, request_count: 12 } });
+      if (p === "/api/token/") return json(res, 200, { success: true, message: "", data: { page: 1, page_size: 100, total: 2, items: [
+        { id: 1, name: "20261219931", key: "sk-8M****U4", status: 1, created_time: 1797500000, accessed_time: 1797620000, expired_time: -1, remain_quota: 0, used_quota: 11344, unlimited_quota: true, model_limits_enabled: true, model_limits: "gpt-6.3-astra", group: "" },
+        { id: 2, name: "free", key: "sk-do****5N", status: 1, created_time: 1797500000, accessed_time: 1797610000, expired_time: -1, remain_quota: 0, used_quota: 0, unlimited_quota: true, model_limits_enabled: false, model_limits: "", group: "" },
+      ] } });
+      if (p === "/api/subscriptions") return json(res, 200, { success: true, message: "", data: { total: 1, items: [{ id: 460989, model_name: "gpt-6.3-astra", token_name: "20261219931", token_id: 1, health_status: "ok", health_reason: "multiple_available_members", channels: [{ state: "active" }, { state: "active" }], auto_channels: [], fallback_enabled: false, auto_pool_enabled: false, sort_strategy: "user_priority_desc", created_at: 1797600000 }] } });
+      if (p === "/api/marketplace/pins") return json(res, 200, { success: true, message: "", data: [{ token_id: 1, token_name: "20261219931", model_name: "gpt-6.3-astra", channel_id: 7000, channel_name: "Channel ID 7000", status: "active", route_effective: true, created_at: 1797600000 }] });
+      if (p === "/api/log/self/stat") return json(res, 200, { success: true, message: "", data: { quota: 11344, rpm: 3, tpm: 4120 } });
+      if (p === "/api/log/self") return json(res, 200, { success: true, message: "", data: { page: 1, page_size: 100, total: 2, total_capped: false, items: [
+        { id: 1, created_at: 1797619994, type: 2, request_id: "req-1", token_id: 1, token_name: "20261219931", model_name: "gpt-6.3-astra", quota: 4528, prompt_tokens: 153596, completion_tokens: 188, use_time: 8, is_stream: true, group: "Channel unavailable", route_type: "smart", other: "{}" },
+        { id: 2, created_at: 1797619105, type: 2, request_id: "req-2", token_id: 1, token_name: "20261219931", model_name: "gpt-6.3-astra", quota: 6816, prompt_tokens: 69258, completion_tokens: 2640, use_time: 40, is_stream: true, group: "Channel unavailable", route_type: "smart", other: "{}" },
+      ] } });
+      if (p === "/api/data/self") return json(res, 200, { success: true, message: "", data: [{ model_name: "gpt-6.3-astra", created_at: 1797600000, count: 2, quota: 11344, token_used: 225682 }] });
+      return json(res, 404, { error: { code: "api_route_not_found" } });
+    }
 
     // CriticalRateLimit simulation: after `rateLimitAfter` critical requests
     // (usage/token or log/token), answer 429 with Retry-After: 1200.
@@ -158,6 +234,10 @@ export function startMockRelay({
     if (p === "/v1/usage") {
       if (mode === "newapi") return json(res, 404, { error: "not found" });
       if (!good) return json(res, 401, { code: "INVALID_API_KEY", message: "Invalid API key" });
+      if (a6) {
+        // a6's minimal billing shape: numeric balance but no usage breakdown.
+        return json(res, 200, { balance: 0.977312, object: "list", remaining: 0.977312, total_available: 0.977312, total_balance: 0.977312, total_usage: 2.2688, total_used: 0.022688 });
+      }
       return json(res, 200, {
         balance: 12.34,
         remaining: 12.34,
@@ -192,7 +272,7 @@ export function startMockRelay({
     }
 
     if (p === "/v1/usage/records") {
-      if (mode === "newapi") return json(res, 404, { error: "not found" });
+      if (mode === "newapi" || a6) return json(res, 404, { error: "not found" });
       if (!good) return json(res, 401, { code: "INVALID_API_KEY", message: "Invalid API key" });
       const from = Date.parse(url.searchParams.get("start_time") || "");
       const to = Date.parse(url.searchParams.get("end_time") || "");
@@ -209,6 +289,23 @@ export function startMockRelay({
     if (p === "/api/usage/token") {
       if (mode === "icode") return json(res, 404, { error: "not found" });
       if (!good) return json(res, 401, { message: "Invalid token", success: false });
+      if (a6) {
+        return json(res, 200, {
+          code: true,
+          message: "ok",
+          data: {
+            object: "token_usage",
+            name: "20261219931",
+            expires_at: 0,
+            model_limits: { "gpt-6.3-astra": true },
+            model_limits_enabled: true,
+            total_available: 0,
+            total_granted: 11344,
+            total_used: 11344,
+            unlimited_quota: true,
+          },
+        });
+      }
       return json(res, 200, {
         code: true,
         message: "ok",
@@ -221,6 +318,20 @@ export function startMockRelay({
           total_used: 3500000,
           user_quota: { total_available: 1000000, total_used: 3500000 },
         },
+      });
+    }
+
+    if (p === "/v1/user/balance") {
+      if (!a6) return json(res, 404, { error: { message: "Invalid URL (GET /v1/user/balance)" } });
+      if (!good) return json(res, 401, { error: { message: "Invalid token" } });
+      return json(res, 200, {
+        object: "balance",
+        balance: 0.977312,
+        total_available: 0.977312,
+        total_balance: 0.977312,
+        total_granted: 1,
+        total_used: 0.022688,
+        unlimited_quota: true,
       });
     }
 
@@ -237,7 +348,10 @@ export function startMockRelay({
 
     if (p === "/v1/dashboard/billing/usage") {
       if (!good) return json(res, 401, { error: { message: "Invalid token" } });
-      return json(res, 200, { object: "list", total_usage: 320 });
+      // a6 reports USD here; classic New-API reports cents.
+      return a6
+        ? json(res, 200, { object: "list", total_usage: 2.2688 })
+        : json(res, 200, { object: "list", total_usage: 320 });
     }
 
     json(res, 404, { error: "not found" });

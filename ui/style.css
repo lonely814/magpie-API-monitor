@@ -742,6 +742,43 @@ table.data td.standard { color: var(--muted); }
 .meta-row { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--muted); }
 .meta-row code { font-family: var(--font-mono); font-size: 11.5px; color: var(--fg); background: var(--card-2); padding: 1px 5px; border-radius: 4px; }
 
+/* ---------- management panel ---------------------------------------------- */
+.admin-card[hidden] { display: none; }
+.admin-body { display: grid; gap: 10px; }
+.admin-summary { display: flex; flex-wrap: wrap; gap: 6px; }
+.admin-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.admin-block {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card-2);
+  min-width: 0;
+}
+.admin-block-wide { grid-column: 1 / -1; }
+.admin-block h4 {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  font-weight: 650;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.admin-block h4 span { font-size: 11px; color: var(--faint); font-weight: 500; }
+.admin-empty { font-size: 12px; color: var(--faint); }
+.admin-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.admin-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+  min-width: 0;
+}
+.admin-list .al-main { font-family: var(--font-mono); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.admin-list .al-main em { font-style: normal; color: var(--faint); font-family: var(--font-ui); }
+.admin-list .al-side { margin-left: auto; flex: none; color: var(--muted); font-size: 11px; white-space: nowrap; }
+.admin-table th, .admin-table td { padding: 5px 6px; }
+.admin-card .card-head { flex-wrap: wrap; }
+
 /* ---------- dialog -------------------------------------------------------- */
 dialog.sheet {
   width: min(520px, calc(100vw - 32px));
