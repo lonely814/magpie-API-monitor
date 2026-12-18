@@ -1,7 +1,8 @@
 // Mock relay + Magpie config directory for tests.
 // Serves both adapter shapes: an iCode-style `/v1/usage` + `/v1/usage/records`
-// relay and a New-API-style `/api/usage/token` + `/api/status` relay.
+// relay and a New-API-style `/api/usage/token` + `/api/log/token` relay.
 
+import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -17,8 +18,19 @@ function localKey(ms) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
-export function startMockRelay({ key = "sk-test-key-123456", mode = "icode" } = {}) {
-  const state = { calls: [], mode };
+function fp(key) {
+  return createHash("sha256").update(String(key)).digest("hex").slice(0, 10);
+}
+
+export function startMockRelay({
+  key = "sk-test-key-123456",
+  mode = "icode",
+  extraKeys = [],
+  logRowsByKey = {},
+  rateLimitAfter = 0,
+} = {}) {
+  const state = { calls: [], mode, rateLimited: 0 };
+  const validKeys = new Set([key, ...extraKeys.map((k) => (typeof k === "string" ? k : k.key))]);
   const today = new Date();
   const dayKey = localKey(today.getTime());
   const start = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 0, 0, 0).getTime();
@@ -72,12 +84,76 @@ export function startMockRelay({ key = "sk-test-key-123456", mode = "icode" } = 
     },
   ];
 
+  function defaultLogItems(k) {
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (k === key) {
+      return [
+        {
+          id: 1,
+          created_at: nowSec - 5,
+          model_name: "shihui-g95/gpt-6.3-astra",
+          quota: 8971,
+          prompt_tokens: 176385,
+          completion_tokens: 704,
+          use_time: 30,
+          other: JSON.stringify({
+            cache_tokens: 150028,
+            frt: 27345,
+            reasoning_effort: "max",
+            request_path: "/v1/chat/completions",
+            response_model: { requested_model: "gpt-6.3-astra", returned_model: "gpt-6.3-astra" },
+          }),
+        },
+        {
+          id: 2,
+          created_at: nowSec - 4,
+          model_name: "shihui-g108/gpt-6.3-astra",
+          quota: 15040,
+          prompt_tokens: 9206,
+          completion_tokens: 52,
+          use_time: 3,
+          other: JSON.stringify({
+            cache_tokens: 0,
+            frt: 1200,
+            reasoning_effort: "low",
+            request_path: "/v1/responses",
+            response_model: { requested_model: "gpt-6.3-astra", returned_model: "gpt-6.3-astra" },
+          }),
+        },
+      ];
+    }
+    return [
+      {
+        id: 101,
+        created_at: nowSec - 10,
+        model_name: "shihui-g100/gemini-4-hydrogen",
+        quota: 20000,
+        prompt_tokens: 50000,
+        completion_tokens: 100,
+        use_time: 8,
+        other: JSON.stringify({ cache_tokens: 0, frt: 900, reasoning_effort: "high", request_path: "/v1/chat/completions" }),
+      },
+    ];
+  }
+
   const server = createServer((req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
     const p = url.pathname;
     state.calls.push(`${req.method} ${p}${url.search}`);
     const auth = String(req.headers.authorization || "");
-    const good = auth === `Bearer ${key}`;
+    const presented = auth.replace(/^Bearer\s+/i, "");
+    const good = validKeys.has(presented);
+
+    // CriticalRateLimit simulation: after `rateLimitAfter` critical requests
+    // (usage/token or log/token), answer 429 with Retry-After: 1200.
+    if (rateLimitAfter > 0 && (p === "/api/log/token" || p === "/api/usage/token")) {
+      state.rateLimited += 1;
+      if (state.rateLimited > rateLimitAfter) {
+        res.writeHead(429, { "content-type": "application/json; charset=utf-8", "retry-after": "1200" });
+        res.end(JSON.stringify({ message: "too many requests" }));
+        return;
+      }
+    }
 
     if (p === "/v1/usage") {
       if (mode === "newapi") return json(res, 404, { error: "not found" });
@@ -155,44 +231,7 @@ export function startMockRelay({ key = "sk-test-key-123456", mode = "icode" } = 
     if (p === "/api/log/token") {
       if (mode === "icode") return json(res, 404, { error: "not found" });
       if (!good) return json(res, 401, { code: "AUTH_UNAUTHORIZED", message: "Unauthorized, invalid access token" });
-      const nowSec = Math.floor(Date.now() / 1000);
-      // Two rows today (anchored just before "now" so the test is stable
-      // regardless of when in the day it runs): one g95 route with cache +
-      // tiered metadata, one g108 route. Quota is in quota units (500000/USD).
-      const items = [
-        {
-          id: 1,
-          created_at: nowSec - 5,
-          model_name: "shihui-g95/gpt-6.3-astra",
-          quota: 8971,
-          prompt_tokens: 176385,
-          completion_tokens: 704,
-          use_time: 30,
-          other: JSON.stringify({
-            cache_tokens: 150028,
-            frt: 27345,
-            reasoning_effort: "max",
-            request_path: "/v1/chat/completions",
-            response_model: { requested_model: "gpt-6.3-astra", returned_model: "gpt-6.3-astra" },
-          }),
-        },
-        {
-          id: 2,
-          created_at: nowSec - 4,
-          model_name: "shihui-g108/gpt-6.3-astra",
-          quota: 15040,
-          prompt_tokens: 9206,
-          completion_tokens: 52,
-          use_time: 3,
-          other: JSON.stringify({
-            cache_tokens: 0,
-            frt: 1200,
-            reasoning_effort: "low",
-            request_path: "/v1/responses",
-            response_model: { requested_model: "gpt-6.3-astra", returned_model: "gpt-6.3-astra" },
-          }),
-        },
-      ];
+      const items = logRowsByKey[presented] ?? defaultLogItems(presented);
       return json(res, 200, { data: items, message: "ok", success: true });
     }
 
@@ -207,6 +246,7 @@ export function startMockRelay({ key = "sk-test-key-123456", mode = "icode" } = 
   return {
     state,
     key,
+    fp,
     start: () =>
       new Promise((resolve) => {
         server.listen(0, "127.0.0.1", () => {
@@ -219,10 +259,19 @@ export function startMockRelay({ key = "sk-test-key-123456", mode = "icode" } = 
 }
 
 /** Write a minimal Magpie config dir with providers.json + usage.jsonl. */
-export function writeMagpieDir(dir, { origin, key, host, name = "A · iCode", providerId = "icode" }) {
+export function writeMagpieDir(dir, { origin, key, host, name = "A · iCode", providerId = "icode", extraKeys = [], accountModels = {} }) {
   mkdirSync(dir, { recursive: true });
   const providers = {
-    providers: [{ id: providerId, name, key, chat: origin + "/v1" }],
+    providers: [
+      {
+        id: providerId,
+        name,
+        key,
+        chat: origin + "/v1",
+        ...(extraKeys.length ? { keys: extraKeys } : {}),
+        ...(Object.keys(accountModels).length ? { accountModels } : {}),
+      },
+    ],
   };
   writeFileSync(path.join(dir, "providers.json"), JSON.stringify(providers, null, 2));
   const p = (n) => String(n).padStart(2, "0");
@@ -237,8 +286,12 @@ export function writeMagpieDir(dir, { origin, key, host, name = "A · iCode", pr
   // Anchor to "now" so both rows land on the current local day (a fixed -1h
   // offset would fall on yesterday just after local midnight).
   const t0 = Date.now() - 5_000;
-  entries.push(JSON.stringify({ t: iso(t0), provider: providerId, host, model: "gpt-6.3-astra", in: 1000, out: 100, cache_read: 500, ms: 3000, ttft_ms: 1200, status: 200, effort: "max" }));
-  entries.push(JSON.stringify({ t: iso(t0 + 1000), provider: providerId, host, model: "gpt-6.2-sol", in: 2000, out: 50, cache_read: 0, ms: 1500, ttft_ms: 600, status: 200, effort: "low" }));
+  entries.push(JSON.stringify({ t: iso(t0), provider: providerId, providerKeyId: fp(key), host, model: "gpt-6.3-astra", in: 1000, out: 100, cache_read: 500, ms: 3000, ttft_ms: 1200, status: 200, effort: "max" }));
+  entries.push(JSON.stringify({ t: iso(t0 + 1000), provider: providerId, providerKeyId: fp(key), host, model: "gpt-6.2-sol", in: 2000, out: 50, cache_read: 0, ms: 1500, ttft_ms: 600, status: 200, effort: "low" }));
+  // Extra-key rows: gemini model served by the second key.
+  for (const k of extraKeys) {
+    entries.push(JSON.stringify({ t: iso(t0 + 2000), provider: providerId, providerKeyId: fp(k.key), host, model: "gemini-4-hydrogen", in: 400, out: 20, cache_read: 0, ms: 900, ttft_ms: 300, status: 200, effort: "high" }));
+  }
   writeFileSync(path.join(dir, "usage.jsonl"), entries.join("\n") + "\n");
   writeFileSync(
     path.join(dir, "balance-history.json"),

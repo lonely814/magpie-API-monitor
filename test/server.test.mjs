@@ -228,7 +228,9 @@ test("server: New-API relay falls back to local usage log when /api/log/token is
     const st = r.body.stations[0];
     assert.equal(st.usageSource, "local");
     assert.equal(st.today.requests, 2);
-    assert.equal(st.today.totalTokens, 1000 + 100 + 500 + 2000 + 50);
+    // New-API convention: Token = input + output; cache shown separately.
+    assert.equal(st.today.totalTokens, 1000 + 100 + 2000 + 50);
+    assert.equal(st.today.cacheReadTokens, 500);
     // balance snapshots ($50 → $49.50) give today's spend estimate
     assert.equal(st.today.costEstimated, true);
     assert.equal(st.today.actualCost, 0.5);
@@ -346,6 +348,164 @@ test("server: config endpoint and bad manual input", async () => {
     assert.equal(bad.status, 400);
     const noKey = await srv.post("/api/stations/manual", { origin: addr.origin, key: "" });
     assert.equal(noKey.status, 400);
+  } finally {
+    await srv.close();
+    await relay.close();
+  }
+});
+
+// ---- multi-key New-API relay (实惠AI: main gpt key + extra gemini key) -----
+
+test("server: New-API relay reads every configured key's log and merges models", async () => {
+  const relay = startMockRelay({
+    key: "sk-main-111111",
+    mode: "newapi",
+    extraKeys: [{ name: "gemini", key: "sk-extra-222222" }],
+  });
+  const addr = await relay.start();
+  const dir = mkdtempSync(path.join(tmpdir(), "apimon-"));
+  writeMagpieDir(dir, {
+    origin: addr.origin,
+    key: "sk-main-111111",
+    extraKeys: [{ name: "gemini", key: "sk-extra-222222" }],
+    host: `127.0.0.1:${addr.port}`,
+    name: "实惠AI",
+    providerId: "shihui",
+  });
+  const srv = await boot(relay, dir);
+  try {
+    const r = await srv.get("/api/stations?days=7");
+    assert.equal(r.status, 200);
+    const st = r.body.stations[0];
+    assert.equal(st.usageSource, "log");
+    // Both keys were queried and their rows merged.
+    assert.equal(st.today.requests, 3);
+    assert.equal(st.today.totalTokens, 176385 + 704 + 9206 + 52 + 50000 + 100);
+    assert.equal(st.today.costEstimated, false);
+    const names = st.models.map((m) => m.model).sort();
+    assert.deepEqual(names, [
+      "shihui-g100/gemini-4-hydrogen",
+      "shihui-g108/gpt-6.3-astra",
+      "shihui-g95/gpt-6.3-astra",
+    ]);
+    assert.equal(st.keySummary.length, 2);
+    assert.ok(st.keySummary.every((k) => k.fresh));
+    assert.ok(!JSON.stringify(r.body).includes("sk-main-111111"));
+    assert.ok(!JSON.stringify(r.body).includes("sk-extra-222222"));
+  } finally {
+    await srv.close();
+    await relay.close();
+  }
+});
+
+test("server: New-API fallback per key — stale keys use local rows with inferred group", async () => {
+  const relay = startMockRelay({
+    key: "sk-main-111111",
+    mode: "newapi",
+    extraKeys: [{ name: "gemini", key: "sk-extra-222222" }],
+  });
+  const addr = await relay.start();
+  const dir = mkdtempSync(path.join(tmpdir(), "apimon-"));
+  writeMagpieDir(dir, {
+    origin: addr.origin,
+    key: "sk-main-111111",
+    extraKeys: [{ name: "gemini", key: "sk-extra-222222" }],
+    host: `127.0.0.1:${addr.port}`,
+    name: "实惠AI",
+    providerId: "shihui",
+    accountModels: {
+      [relay.fp("sk-main-111111")]: ["gpt-6.3-astra", "gpt-6.2-sol"],
+    },
+  });
+  const srv = await boot(relay, dir);
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    // Fail only the extra key's log call; main key still works.
+    if (String(url).includes("/api/log/token") && init?.headers?.authorization === "Bearer sk-extra-222222") {
+      return new Response(JSON.stringify({ error: "down" }), { status: 503, headers: { "content-type": "application/json" } });
+    }
+    return origFetch(url, init);
+  };
+  try {
+    const r = await srv.get("/api/stations?days=7");
+    const st = r.body.stations[0];
+    assert.equal(st.usageSource, "log+local");
+    assert.equal(st.today.requests, 3);
+    // gemini local row (400 in + 20 out) has no relay cost -> estimated flag
+    assert.equal(st.today.costEstimated, true);
+    // Main key relay rows are real; gemini local row is attached under the
+    // gemini key's name (no relay rows to infer a shihui-gNN group from).
+    assert.ok(st.models.some((m) => m.model === "gemini-4-hydrogen" || m.model.startsWith("gemini/")));
+  } finally {
+    globalThis.fetch = origFetch;
+    await srv.close();
+    await relay.close();
+  }
+});
+
+test("server: 429 on a key triggers cooldown and keeps cached data instead of hammering", async () => {
+  const relay = startMockRelay({ key: "sk-main-111111", mode: "newapi", rateLimitAfter: 3 });
+  const addr = await relay.start();
+  const dir = mkdtempSync(path.join(tmpdir(), "apimon-"));
+  writeMagpieDir(dir, {
+    origin: addr.origin,
+    key: "sk-main-111111",
+    host: `127.0.0.1:${addr.port}`,
+    name: "实惠AI",
+    providerId: "shihui",
+  });
+  const srv = await boot(relay, dir);
+  try {
+    const first = await srv.get("/api/stations?days=7");
+    assert.equal(first.status, 200);
+    const st1 = first.body.stations[0];
+    assert.equal(st1.ok, true);
+    const callsAfterFirst = relay.state.calls.length;
+    // Second forced refresh hits the rate limit on the relay.
+    const second = await srv.get("/api/stations?days=7&refresh=1");
+    assert.equal(second.status, 200);
+    const st2 = second.body.stations[0];
+    assert.equal(st2.ok, true, "station keeps serving data");
+    assert.ok(st2.errors.some((e) => e.code === "rate_limited"), "rate limit is surfaced");
+    // Third forced refresh must NOT hit the relay while cooling down.
+    const before = relay.state.calls.length;
+    await srv.get("/api/stations?days=7&refresh=1");
+    assert.equal(relay.state.calls.length, before, "no upstream calls during cooldown");
+  } finally {
+    await srv.close();
+    await relay.close();
+  }
+});
+
+test("server: log cache keeps rows that fall out of the relay's 1000-row window", async () => {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const day = (offset) => nowSec - offset * 86400;
+  const rowsOld = [
+    { id: 1, created_at: day(2), model_name: "shihui-g95/gpt-6.3-astra", quota: 5000, prompt_tokens: 10000, completion_tokens: 100, use_time: 2, other: "{}" },
+  ];
+  const rowsNew = [
+    { id: 2, created_at: day(0), model_name: "shihui-g95/gpt-6.3-astra", quota: 7000, prompt_tokens: 20000, completion_tokens: 200, use_time: 3, other: "{}" },
+  ];
+  const key = "sk-main-111111";
+  // The mock captures this object by reference, so mutating it simulates the
+  // relay's sliding 1000-row window moving forward.
+  const logRowsByKey = { [key]: rowsOld };
+  const relay = startMockRelay({ key, mode: "newapi", logRowsByKey });
+  const addr = await relay.start();
+  const dir = mkdtempSync(path.join(tmpdir(), "apimon-"));
+  writeMagpieDir(dir, { origin: addr.origin, key, host: `127.0.0.1:${addr.port}`, name: "实惠AI", providerId: "shihui" });
+  const srv = await boot(relay, dir);
+  try {
+    const first = await srv.get("/api/stations?days=7");
+    assert.equal(first.body.stations[0].period.requests, 1);
+
+    // Relay window slides: the older row is no longer returned.
+    logRowsByKey[key] = rowsNew;
+    const second = await srv.get("/api/stations?days=7&refresh=1");
+    const st = second.body.stations[0];
+    assert.equal(st.period.requests, 2, "cached older row + fresh row are both counted");
+    assert.equal(st.period.totalTokens, 10000 + 100 + 20000 + 200);
+    assert.equal(st.today.requests, 1);
   } finally {
     await srv.close();
     await relay.close();

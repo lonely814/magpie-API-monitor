@@ -313,15 +313,17 @@
     $("pillTotalCost").textContent = lt.actualCost != null ? fmtCost(lt.actualCost) : "—";
     $("pillTpm").textContent = `${fmtTokens(st.live?.tpm || 0)} TPM`;
     const src =
-      st.usageSource === "local"
-        ? "本地用量日志"
-        : st.usageSource === "records"
-          ? "中转站请求明细"
-          : st.usageSource === "log"
-            ? "中转站用量日志"
-            : st.usageSource === "usage"
-              ? "中转站用量接口"
-              : "无数据";
+      st.usageSource === "log+local"
+        ? "中转站用量日志 + 本地日志"
+        : st.usageSource === "local"
+          ? "本地用量日志"
+          : st.usageSource === "records"
+            ? "中转站请求明细"
+            : st.usageSource === "log"
+              ? "中转站用量日志"
+              : st.usageSource === "usage"
+                ? "中转站用量接口"
+                : "无数据";
     $("metaSource").textContent = `${st.kindLabel || st.kind || "—"} · ${src}`;
     void stations;
   }
@@ -689,9 +691,11 @@
         ? "按周期内请求明细统计"
         : st.usageSource === "log"
           ? "来自中转站请求日志（含分组路由名）"
-          : st.usageSource === "local"
-            ? "来自本地用量日志（无费用明细）"
-            : ""
+          : st.usageSource === "log+local"
+            ? "中转站请求日志为主，部分密钥回退到本地日志（无费用明细）"
+            : st.usageSource === "local"
+              ? "来自本地用量日志（无费用明细）"
+              : ""
       : "";
     if (!models.length) {
       body.innerHTML = `<tr><td colspan="5" class="empty-row">暂无模型分布数据</td></tr>`;
