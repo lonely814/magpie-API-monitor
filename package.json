@@ -1,0 +1,65 @@
+{
+  "name": "magpie-api-monitor",
+  "version": "0.1.0",
+  "description": "Sidebar dashboard for API relay stations inside Magpie: reads the API keys Magpie already has, shows balance, today/7-day usage, model breakdown and recent requests for iCode and New-API style relays.",
+  "type": "module",
+  "main": "./index.mjs",
+  "files": [
+    "index.mjs",
+    "lib",
+    "page",
+    "ui",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": {
+    "magpie": ">=0.1.1340"
+  },
+  "bugs": {
+    "url": "https://github.com/lonely814/magpie-API-monitor/issues"
+  },
+  "homepage": "https://github.com/lonely814/magpie-API-monitor#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/lonely814/magpie-API-monitor.git"
+  },
+  "keywords": [
+    "magpie",
+    "magpie-page",
+    "magpie-plugin",
+    "api-relay",
+    "usage",
+    "monitor"
+  ],
+  "license": "MIT",
+  "magpie": {
+    "name": "API 中转站看板",
+    "summary": {
+      "zh": "在 Magpie 侧边栏随时查看 API 中转站的使用数据：自动读取 Magpie 里已配置的中转站 API Key（iCode、实惠AI 等 New-API 站点），展示余额、今日消费、7 天趋势、模型分布与最近请求；也可手动添加中转站。本机服务只发 GET 请求，Key 不会返回给页面。",
+      "en": "Watch your API relay stations from Magpie's sidebar: it reuses the relay API keys already configured in Magpie (iCode and New-API style sites), showing balance, today's spend, a 7-day trend, model breakdown and recent requests; relays can also be added by hand. The local service only sends GET requests and never returns keys to the page."
+    },
+    "page": {
+      "title": "API 中转站看板",
+      "titles": {
+        "zh": "API 中转站看板",
+        "zh-TW": "API 中轉站看板",
+        "en": "API Relay Monitor"
+      },
+      "file": "page/index.html",
+      "icon": "page/icon.svg",
+      "service": {
+        "port": 37432,
+        "option": "port"
+      },
+      "keepAlive": false
+    },
+    "options": {
+      "port": 37432
+    },
+    "permissions": []
+  }
+}

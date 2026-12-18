@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="api-monitor-key" content="__MONITOR_KEY__">
+  <title>API 中转站看板</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="header-brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 19v-7M10 19V8M15 19v-4M20 19V5"/>
+          </svg>
+        </span>
+        <div class="header-title">
+          <h1>仪表盘</h1>
+          <p>欢迎回来！这是中转站使用概览。</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span class="balance-pill" title="中转站余额合计">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 7h17v13H3V7zm0 0V4h15v3m-2 5h5v4h-5v-4z"/>
+          </svg>
+          <b id="headerBalance">—</b>
+        </span>
+        <label class="station-pick">
+          <span class="sr-only">选择中转站</span>
+          <select id="stationSelect" aria-label="选择中转站"></select>
+        </label>
+        <button id="btnStations" class="btn" type="button" title="管理中转站">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+            <path d="M10 4v12M4 10h12"/>
+          </svg>
+          <span>中转站</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="app-main">
+    <div id="banner" class="banner" role="alert" hidden>
+      <div class="banner-body">
+        <div id="bannerTitle" class="banner-title"></div>
+        <div id="bannerText"></div>
+      </div>
+      <div class="banner-actions">
+        <button id="bannerAction" class="btn" type="button" hidden></button>
+      </div>
+    </div>
+
+    <header class="dash-lead">
+      <div class="lead-main">
+        <div class="lead-title">
+          <h2 id="leadTitle">你好，—</h2>
+          <span id="leadRpm" class="pill pill-rpm">0 RPM</span>
+        </div>
+        <p class="lead-sub">个人用量、模型分布与账户消费概览</p>
+        <div class="lead-pills">
+          <span class="pill">今日消费 <b id="pillTodayCost">—</b></span>
+          <span class="pill">累计消费 <b id="pillTotalCost">—</b></span>
+          <span class="pill">实时吞吐 <b id="pillTpm">0 TPM</b></span>
+        </div>
+      </div>
+      <div class="lead-side">
+        <span class="updated">更新于 <b id="stamp">—</b></span>
+        <button id="btnRefresh" class="btn btn-refresh" type="button">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M16 10a6 6 0 1 1-1.8-4.3"/><path d="M16 3.5V7h-3.5"/>
+          </svg>
+          <span>刷新</span>
+        </button>
+      </div>
+    </header>
+
+    <section class="card trend-card" id="trend" aria-labelledby="trendTitle">
+      <div class="trend-head">
+        <span class="section-dot" aria-hidden="true"></span>
+        <h3 id="trendTitle">近期用量趋势</h3>
+        <div class="metric-tabs" role="tablist" aria-label="趋势指标">
+          <button type="button" role="tab" data-metric="requests" aria-selected="false">请求</button>
+          <button type="button" role="tab" data-metric="tokens" aria-selected="true">Token</button>
+          <button type="button" role="tab" data-metric="cost" aria-selected="false">消费</button>
+        </div>
+        <span class="spacer"></span>
+        <div class="seg" role="radiogroup" aria-label="时间范围">
+          <button class="seg-btn" type="button" role="radio" data-range="1" aria-checked="false">今天</button>
+          <button class="seg-btn" type="button" role="radio" data-range="7" aria-checked="true">7 天</button>
+          <button class="seg-btn" type="button" role="radio" data-range="30" aria-checked="false">30 天</button>
+        </div>
+        <div class="seg seg-static" role="radiogroup" aria-label="统计粒度">
+          <button class="seg-btn" type="button" role="radio" aria-checked="true" aria-disabled="true" title="按天统计">按天</button>
+          <button class="seg-btn" type="button" role="radio" aria-checked="false" aria-disabled="true" title="用量接口不提供按小时数据">按小时</button>
+        </div>
+      </div>
+
+      <div class="trend-summary">
+        <div class="summary-items">
+          <span>区间合计 <b id="sumTotal">—</b></span>
+          <span>日均 <b id="sumAvg">—</b></span>
+          <span>峰值 <b id="sumPeak">—</b> <span id="sumPeakDate" class="summary-date"></span></span>
+        </div>
+        <div class="date-stepper">
+          <button id="btnPrevDay" class="step-btn" type="button" aria-label="前一天">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5l-5 5 5 5"/></svg>
+          </button>
+          <span id="selDate" class="sel-date">—</span>
+          <button id="btnNextDay" class="step-btn" type="button" aria-label="后一天">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5l5 5-5 5"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div id="chart" class="chart" role="img" aria-label="近期用量趋势图"></div>
+
+      <div class="trend-foot">
+        <button id="btnDetail" class="detail-toggle" type="button" aria-expanded="false">▸ Token 明细</button>
+      </div>
+      <div id="chartDetail" class="chart-detail" hidden></div>
+    </section>
+
+    <section class="highlight-grid" aria-label="今日概览">
+      <article class="highlight money">
+        <header>
+          <span>01</span>
+          <p>余额</p>
+          <small id="heroBalBadge">可用</small>
+        </header>
+        <div id="heroBalance" class="dot-number" title="—"></div>
+        <div id="heroBalancePills" class="highlight-details"></div>
+        <div class="matrix" aria-hidden="true"></div>
+      </article>
+
+      <article class="highlight tokens">
+        <header>
+          <span>02</span>
+          <p>今日 Token</p>
+          <small id="heroTokBadge">总计 —</small>
+        </header>
+        <div id="heroTokens" class="dot-number" title="—"></div>
+        <div id="heroTokenPills" class="highlight-details"></div>
+        <div class="matrix" aria-hidden="true"></div>
+      </article>
+
+      <article class="highlight requests">
+        <header>
+          <span>03</span>
+          <p>今日请求</p>
+          <small id="heroReqBadge">平均响应 —</small>
+        </header>
+        <div id="heroRequests" class="dot-number" title="—"></div>
+        <div id="heroRequestPills" class="highlight-details"></div>
+        <footer>
+          <span id="heroRpm">0 RPM</span>
+          <span id="heroTpm">0 TPM</span>
+        </footer>
+      </article>
+    </section>
+
+    <section class="stat-grid" aria-label="账户指标">
+      <article class="stat-card">
+        <div class="stat-head">
+          <span class="stat-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M15.75 5.25a3 3 0 0 1 3 3m3 0a6 6 0 0 1-7.03 5.91c-.56-.1-1.16.03-1.56.43L10.5 17.25H8.25v2.25H6v2.25H2.25v-2.82c0-.6.24-1.17.66-1.59l6.5-6.5c.4-.4.52-1 .43-1.56a6 6 0 1 1 9.9-4.03z"/></svg>
+          </span>
+          <span class="stat-label">API 密钥</span>
+          <span id="statKeyBadge" class="stat-badge">—</span>
+        </div>
+        <div class="stat-value" id="statKeys">—</div>
+        <div class="stat-sub" id="statKeySub">—</div>
+        <div class="stat-bar" aria-hidden="true"><i id="statKeyBar" style="width:0%"></i></div>
+      </article>
+
+      <article class="stat-card">
+        <div class="stat-head">
+          <span class="stat-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6v12m-3-2.82l.88.66c1.17.88 3.07.88 4.24 0 1.17-.88 1.17-2.3 0-3.18C13.54 12.22 12.77 12 12 12c-.72 0-1.45-.22-2-.66-1.11-.88-1.11-2.3 0-3.18s2.9-.88 4 0l.42.33M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z"/></svg>
+          </span>
+          <span class="stat-label">今日消费</span>
+          <span id="statCostBadge" class="stat-badge">实际</span>
+        </div>
+        <div class="stat-value" id="statCost">—</div>
+        <div class="stat-sub" id="statCostSub">—</div>
+        <div class="stat-sub" id="statCostSub2">—</div>
+      </article>
+
+      <article class="stat-card">
+        <div class="stat-head">
+          <span class="stat-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/></svg>
+          </span>
+          <span class="stat-label">累计 Token</span>
+          <span class="stat-badge">总计</span>
+        </div>
+        <div class="stat-value" id="statTokens">—</div>
+        <div class="stat-sub" id="statTokensSub">—</div>
+      </article>
+
+      <article class="stat-card">
+        <div class="stat-head">
+          <span class="stat-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+          </span>
+          <span class="stat-label">性能指标</span>
+          <span class="stat-badge">平均响应</span>
+        </div>
+        <div class="stat-value" id="statPerf">—</div>
+        <div class="stat-sub" id="statPerfSub">—</div>
+      </article>
+    </section>
+
+    <section class="card breakdown-card" aria-labelledby="breakdownTitle">
+      <div class="card-head">
+        <h3 id="breakdownTitle">按中转站拆分</h3>
+        <span class="spacer"></span>
+        <span id="breakdownNote" class="panel-note"></span>
+      </div>
+      <div id="breakdownList" class="breakdown-grid"></div>
+    </section>
+
+    <section class="card models-card" aria-labelledby="modelsTitle">
+      <div class="card-head">
+        <h3 id="modelsTitle">模型分布</h3>
+        <span id="modelsNote" class="panel-note"></span>
+      </div>
+      <div class="table-wrap">
+        <table class="data" id="modelTable">
+          <thead>
+            <tr>
+              <th>模型</th>
+              <th class="num">请求</th>
+              <th class="num">Token</th>
+              <th class="num">实际</th>
+              <th class="num">标准价</th>
+            </tr>
+          </thead>
+          <tbody id="modelBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card recent-card" aria-labelledby="recentTitle">
+      <div class="card-head">
+        <h3 id="recentTitle">最近使用</h3>
+        <span id="recentNote" class="panel-note"></span>
+      </div>
+      <ul id="recentList" class="recent-list"></ul>
+    </section>
+
+    <section class="card quick-card" aria-labelledby="quickTitle">
+      <div class="card-head"><h3 id="quickTitle">快捷操作</h3></div>
+      <div class="quick-grid">
+        <button id="quickAdd" class="quick-item" type="button">
+          <span class="quick-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+          </span>
+          <span class="quick-text"><b>添加中转站</b><span>手动填写地址与 API Key</span></span>
+          <span class="quick-arrow" aria-hidden="true">›</span>
+        </button>
+        <button id="quickRefresh" class="quick-item" type="button">
+          <span class="quick-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 6"/><path d="M20 4v7h-7"/></svg>
+          </span>
+          <span class="quick-text"><b>刷新数据</b><span>立即拉取各中转站最新用量</span></span>
+          <span class="quick-arrow" aria-hidden="true">›</span>
+        </button>
+        <button id="quickAbout" class="quick-item" type="button">
+          <span class="quick-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
+          </span>
+          <span class="quick-text"><b>数据说明</b><span>数据来源、只读边界与刷新周期</span></span>
+          <span class="quick-arrow" aria-hidden="true">›</span>
+        </button>
+      </div>
+    </section>
+
+    <section class="card about-card" aria-labelledby="aboutTitle" id="about">
+      <div class="card-head"><h3 id="aboutTitle">数据说明</h3></div>
+      <div id="aboutBody" class="meta-row">
+        <span>数据来源 <code id="metaSource">—</code></span>
+        <span>Magpie 目录 <code id="metaDir">—</code></span>
+        <span>轮询 <code>每 30 秒</code></span>
+        <span>上游请求 <code>只读 GET</code></span>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="stationsDialog" class="sheet" aria-labelledby="stationsTitle">
+    <div>
+      <div class="sheet-head">
+        <h2 id="stationsTitle">中转站</h2>
+        <button id="btnStationsClose" class="btn icon" type="button" aria-label="关闭">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>
+        </button>
+      </div>
+      <div class="sheet-body">
+        <p class="sheet-hint">看板会自动读取 Magpie「服务商」里已配置且支持用量接口的中转站（iCode、实惠AI 等）。也可以在这里手动添加一个中转站，或删除已手动添加的。</p>
+        <div id="manualList" class="manual-list"></div>
+        <form id="manualForm" class="manual-form" autocomplete="off">
+          <div class="field">
+            <label for="inpOrigin">中转站地址</label>
+            <input id="inpOrigin" name="origin" type="url" placeholder="https://example.com" spellcheck="false" required>
+          </div>
+          <div class="field">
+            <label for="inpKey">API Key</label>
+            <input id="inpKey" name="key" type="password" placeholder="sk-…" spellcheck="false" required>
+          </div>
+          <div class="field">
+            <label for="inpName">名称（可选）</label>
+            <input id="inpName" name="name" type="text" placeholder="例如：实惠AI" spellcheck="false">
+          </div>
+          <div class="form-foot">
+            <span id="manualStatus" class="status" role="status" aria-live="polite"></span>
+            <button id="btnManualSave" class="btn primary" type="submit">添加并检测</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,248 @@
+// Mock relay + Magpie config directory for tests.
+// Serves both adapter shapes: an iCode-style `/v1/usage` + `/v1/usage/records`
+// relay and a New-API-style `/api/usage/token` + `/api/status` relay.
+
+import { createServer } from "node:http";
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+
+const json = (res, status, body) => {
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
+  res.end(JSON.stringify(body));
+};
+
+function localKey(ms) {
+  const d = new Date(ms);
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+export function startMockRelay({ key = "sk-test-key-123456", mode = "icode" } = {}) {
+  const state = { calls: [], mode };
+  const today = new Date();
+  const dayKey = localKey(today.getTime());
+  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 0, 0, 0).getTime();
+
+  // Two requests today + one yesterday for the iCode records endpoint.
+  const records = [
+    {
+      id: 1,
+      created_at: new Date(start + 2 * 3600_000).toISOString(),
+      model: "gpt-6.3-astra",
+      reasoning_effort: "max",
+      inbound_endpoint: "/v1/responses",
+      input_tokens: 1000,
+      output_tokens: 100,
+      cache_read_tokens: 500,
+      cache_creation_tokens: 0,
+      total_cost: 0.5,
+      actual_cost: 0.15,
+      duration_ms: 3000,
+      first_token_ms: 1200,
+    },
+    {
+      id: 2,
+      created_at: new Date(start + 3 * 3600_000).toISOString(),
+      model: "gpt-6.2-sol",
+      reasoning_effort: "low",
+      inbound_endpoint: "/v1/chat/completions",
+      input_tokens: 2000,
+      output_tokens: 50,
+      cache_read_tokens: 0,
+      cache_creation_tokens: 0,
+      total_cost: 0.25,
+      actual_cost: 0.05,
+      duration_ms: 1500,
+      first_token_ms: 600,
+    },
+    {
+      id: 3,
+      created_at: new Date(start - 2 * 3600_000).toISOString(),
+      model: "gpt-6.3-astra",
+      reasoning_effort: "",
+      inbound_endpoint: "/v1/responses",
+      input_tokens: 500,
+      output_tokens: 20,
+      cache_read_tokens: 100,
+      cache_creation_tokens: 0,
+      total_cost: 0.1,
+      actual_cost: 0.03,
+      duration_ms: 1000,
+      first_token_ms: 500,
+    },
+  ];
+
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, "http://127.0.0.1");
+    const p = url.pathname;
+    state.calls.push(`${req.method} ${p}${url.search}`);
+    const auth = String(req.headers.authorization || "");
+    const good = auth === `Bearer ${key}`;
+
+    if (p === "/v1/usage") {
+      if (mode === "newapi") return json(res, 404, { error: "not found" });
+      if (!good) return json(res, 401, { code: "INVALID_API_KEY", message: "Invalid API key" });
+      return json(res, 200, {
+        balance: 12.34,
+        remaining: 12.34,
+        unit: "USD",
+        isValid: true,
+        planName: "钱包余额",
+        daily_usage: [
+          {
+            date: dayKey,
+            requests: 2,
+            input_tokens: 3000,
+            output_tokens: 150,
+            cache_read_tokens: 500,
+            cache_write_tokens: 0,
+            total_tokens: 3650,
+            cost: 0.75,
+            actual_cost: 0.2,
+          },
+        ],
+        model_stats: [
+          { model: "gpt-6.3-astra", requests: 2, input_tokens: 1500, output_tokens: 120, cache_read_tokens: 600, cache_creation_tokens: 0, total_tokens: 2220, cost: 0.6, actual_cost: 0.18 },
+          { model: "gpt-6.2-sol", requests: 1, input_tokens: 2000, output_tokens: 50, cache_read_tokens: 0, cache_creation_tokens: 0, total_tokens: 2050, cost: 0.25, actual_cost: 0.05 },
+        ],
+        usage: {
+          rpm: 1,
+          tpm: 200,
+          average_duration_ms: 2250,
+          today: { requests: 2, total_tokens: 3650, actual_cost: 0.2, cost: 0.75, input_tokens: 3000, output_tokens: 150, cache_read_tokens: 500, cache_creation_tokens: 0 },
+          total: { requests: 3, total_tokens: 4270, actual_cost: 0.23, cost: 0.85, input_tokens: 3500, output_tokens: 170, cache_read_tokens: 600, cache_creation_tokens: 0 },
+        },
+      });
+    }
+
+    if (p === "/v1/usage/records") {
+      if (mode === "newapi") return json(res, 404, { error: "not found" });
+      if (!good) return json(res, 401, { code: "INVALID_API_KEY", message: "Invalid API key" });
+      const from = Date.parse(url.searchParams.get("start_time") || "");
+      const to = Date.parse(url.searchParams.get("end_time") || "");
+      if (Number.isFinite(from) && Number.isFinite(to) && to - from > 7 * 24 * 3600_000) {
+        return json(res, 400, { error: { message: "the effective time range must not exceed 7 days" } });
+      }
+      const filtered = records.filter((r) => {
+        const at = Date.parse(r.created_at);
+        return (!Number.isFinite(from) || at >= from) && (!Number.isFinite(to) || at <= to);
+      });
+      return json(res, 200, { data: filtered, has_more: false, next_cursor: null, object: "list" });
+    }
+
+    if (p === "/api/usage/token") {
+      if (mode === "icode") return json(res, 404, { error: "not found" });
+      if (!good) return json(res, 401, { message: "Invalid token", success: false });
+      return json(res, 200, {
+        code: true,
+        message: "ok",
+        data: {
+          object: "token_usage",
+          name: "test",
+          unlimited_quota: true,
+          total_granted: 400000,
+          total_available: 1000000,
+          total_used: 3500000,
+          user_quota: { total_available: 1000000, total_used: 3500000 },
+        },
+      });
+    }
+
+    if (p === "/api/status") {
+      return json(res, 200, { success: true, data: { quota_per_unit: 500000, usd_exchange_rate: 7.3 } });
+    }
+
+    if (p === "/api/log/token") {
+      if (mode === "icode") return json(res, 404, { error: "not found" });
+      if (!good) return json(res, 401, { code: "AUTH_UNAUTHORIZED", message: "Unauthorized, invalid access token" });
+      const nowSec = Math.floor(Date.now() / 1000);
+      // Two rows today (anchored just before "now" so the test is stable
+      // regardless of when in the day it runs): one g95 route with cache +
+      // tiered metadata, one g108 route. Quota is in quota units (500000/USD).
+      const items = [
+        {
+          id: 1,
+          created_at: nowSec - 5,
+          model_name: "shihui-g95/gpt-6.3-astra",
+          quota: 8971,
+          prompt_tokens: 176385,
+          completion_tokens: 704,
+          use_time: 30,
+          other: JSON.stringify({
+            cache_tokens: 150028,
+            frt: 27345,
+            reasoning_effort: "max",
+            request_path: "/v1/chat/completions",
+            response_model: { requested_model: "gpt-6.3-astra", returned_model: "gpt-6.3-astra" },
+          }),
+        },
+        {
+          id: 2,
+          created_at: nowSec - 4,
+          model_name: "shihui-g108/gpt-6.3-astra",
+          quota: 15040,
+          prompt_tokens: 9206,
+          completion_tokens: 52,
+          use_time: 3,
+          other: JSON.stringify({
+            cache_tokens: 0,
+            frt: 1200,
+            reasoning_effort: "low",
+            request_path: "/v1/responses",
+            response_model: { requested_model: "gpt-6.3-astra", returned_model: "gpt-6.3-astra" },
+          }),
+        },
+      ];
+      return json(res, 200, { data: items, message: "ok", success: true });
+    }
+
+    if (p === "/v1/dashboard/billing/usage") {
+      if (!good) return json(res, 401, { error: { message: "Invalid token" } });
+      return json(res, 200, { object: "list", total_usage: 320 });
+    }
+
+    json(res, 404, { error: "not found" });
+  });
+
+  return {
+    state,
+    key,
+    start: () =>
+      new Promise((resolve) => {
+        server.listen(0, "127.0.0.1", () => {
+          const port = server.address().port;
+          resolve({ origin: `http://127.0.0.1:${port}`, port });
+        });
+      }),
+    close: () => new Promise((resolve) => server.close(() => resolve())),
+  };
+}
+
+/** Write a minimal Magpie config dir with providers.json + usage.jsonl. */
+export function writeMagpieDir(dir, { origin, key, host, name = "A · iCode", providerId = "icode" }) {
+  mkdirSync(dir, { recursive: true });
+  const providers = {
+    providers: [{ id: providerId, name, key, chat: origin + "/v1" }],
+  };
+  writeFileSync(path.join(dir, "providers.json"), JSON.stringify(providers, null, 2));
+  const p = (n) => String(n).padStart(2, "0");
+  const iso = (ms) => {
+    const d = new Date(ms);
+    const off = -d.getTimezoneOffset();
+    const sign = off >= 0 ? "+" : "-";
+    const abs = Math.abs(off);
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.000${sign}${p(Math.floor(abs / 60))}:${p(abs % 60)}`;
+  };
+  const entries = [];
+  // Anchor to "now" so both rows land on the current local day (a fixed -1h
+  // offset would fall on yesterday just after local midnight).
+  const t0 = Date.now() - 5_000;
+  entries.push(JSON.stringify({ t: iso(t0), provider: providerId, host, model: "gpt-6.3-astra", in: 1000, out: 100, cache_read: 500, ms: 3000, ttft_ms: 1200, status: 200, effort: "max" }));
+  entries.push(JSON.stringify({ t: iso(t0 + 1000), provider: providerId, host, model: "gpt-6.2-sol", in: 2000, out: 50, cache_read: 0, ms: 1500, ttft_ms: 600, status: 200, effort: "low" }));
+  writeFileSync(path.join(dir, "usage.jsonl"), entries.join("\n") + "\n");
+  writeFileSync(
+    path.join(dir, "balance-history.json"),
+    JSON.stringify({ [`${providerId}|`]: [{ at: new Date(t0 - 3600_000).toISOString(), amount: 50 }, { at: new Date().toISOString(), amount: 49.5 }] }),
+  );
+  return { providers, host };
+}
