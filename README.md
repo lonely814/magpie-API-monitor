@@ -11,7 +11,7 @@
 | New-API 风格（实惠AI、a6 等 one-api / new-api） | `GET /api/usage/token` | 额度 / 余额（按 `quota_per_unit` 换算成 USD）；按 Key 顺序探测，免费 Key 返回 `403 free_token_endpoint_not_supported` 时跳到下一个可用 Key |
 | New-API 风格（a6 等） | `GET /v1/user/balance` | 账户余额与 `total_used`（USD）。a6 的不限额令牌在 `/api/usage/token` 里返回 `total_available: 0`，真实余额从这里取；旧版 New-API 没有此接口时自动退回 `/v1/usage` |
 | New-API 风格 | `GET /api/status` | `quota_per_unit`（公开接口，无需 Key） |
-| New-API 风格 | `GET /api/log/token?p=1&page_size=1000`（**每个已配置的 Key 各查一次**） | **主要来源**：逐条请求日志——真实费用（quota ÷ quota_per_unit）、输入/输出/缓存 Token、模型路由名（如 `shihui-g95/gpt-6.3-astra` 或 a6 的 `gpt-6.3-astra`）、耗时 `use_time`、首字 `frt`、推理强度。该接口按 Key（token_id）隔离，且固定只返回最新 1000 行、忽略分页/时间参数；插件把每次拉到的行合并进本地缓存 `api-monitor/log-cache.json`（保留 31 天），滚出窗口的历史仍可统计 |
+| New-API 风格 | `GET /api/log/token?p=1&page_size=1000`（**每个已配置的 Key 各查一次**） | **主要来源**：逐条请求日志：真实费用（quota ÷ quota_per_unit）、输入/输出/缓存 Token、模型路由名（如 `shihui-g95/gpt-6.3-astra` 或 a6 的 `gpt-6.3-astra`）、耗时 `use_time`、首字 `frt`、推理强度。该接口按 Key（token_id）隔离，且固定只返回最新 1000 行、忽略分页/时间参数；插件把每次拉到的行合并进本地缓存 `api-monitor/log-cache.json`（保留 31 天），滚出窗口的历史仍可统计 |
 | New-API 风格 | `GET /v1/dashboard/billing/usage?start_date=…&end_date=…` | 累计消费兜底 |
 | a6 用户开发 API（管理面板） | `GET /api/user/self`、`/api/token/`、`/api/subscriptions`、`/api/marketplace/pins`、`/api/log/self`、`/api/log/self/stat`、`/api/data/self` | 用「系统访问令牌」+ `New-Api-User: 用户ID` 鉴权（`Authorization: <令牌>`，无 `Bearer` 前缀）。只读展示：账户余额 / 已用 / 累计请求、转发令牌列表（密钥已是上游掩码）、路由池、固定渠道、消费日志、按模型用量汇总 |
 | 本机 | `~/.config/magpie/providers.json` | 已配置的中转站 API Key 与名称（只读） |

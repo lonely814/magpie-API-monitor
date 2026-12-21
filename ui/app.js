@@ -1,4 +1,4 @@
-// API 中转站看板 — page script. Talks only to this plugin's local service on
+// API 中转站看板 page script. Talks only to this plugin's local service on
 // 127.0.0.1 (same origin), which in turn only GETs relay usage endpoints.
 
 (() => {
@@ -7,7 +7,7 @@
   const KEY = document.querySelector('meta[name="api-monitor-key"]')?.getAttribute("content") || "";
   const params = new URLSearchParams(location.search);
 
-  // ---- theme tokens handed over by page/boot.js --------------------------
+  // theme tokens handed over by page/boot.js
   const initTheme = params.get("theme");
   if (initTheme === "dark" || initTheme === "light") {
     document.documentElement.dataset.theme = initTheme;
@@ -39,16 +39,17 @@
     recentOpen: false,
     busy: false,
     pollTimer: 0,
+    focusDay: "",
     manual: [],
     adminAccounts: [],
   };
 
-  // ---- formatting ----------------------------------------------------------
+  // formatting
   const escapeHtml = (s) =>
     String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
   function fmtMoney(n, digits = 2) {
-    if (n == null || !Number.isFinite(Number(n))) return "—";
+    if (n == null || !Number.isFinite(Number(n))) return "暂无";
     const v = Number(n);
     const d = Math.abs(v) >= 1 ? 2 : 4;
     return "$" + v.toFixed(Math.max(digits, d));
@@ -56,7 +57,7 @@
 
   // Dashboard-style money: keep 4 decimals for small values (iCode shows 4.9932).
   function fmtCost(n) {
-    if (n == null || !Number.isFinite(Number(n))) return "—";
+    if (n == null || !Number.isFinite(Number(n))) return "暂无";
     const v = Number(n);
     if (v === 0) return "$0";
     if (Math.abs(v) < 0.01) return "$" + v.toFixed(6).replace(/0+$/, "").replace(/\.$/, "");
@@ -66,7 +67,7 @@
 
   // Hero big number: no currency symbol, keep 4 decimals like the relay's card.
   function fmtBig(n, digits = 4) {
-    if (n == null || !Number.isFinite(Number(n))) return "—";
+    if (n == null || !Number.isFinite(Number(n))) return "暂无";
     const v = Number(n);
     if (Math.abs(v) >= 100) return v.toFixed(2);
     if (Math.abs(v) >= 1) return v.toFixed(digits);
@@ -74,7 +75,7 @@
   }
 
   function fmtTokens(n) {
-    if (n == null || !Number.isFinite(Number(n))) return "—";
+    if (n == null || !Number.isFinite(Number(n))) return "暂无";
     const v = Number(n);
     if (v >= 1e9) return (v / 1e9).toFixed(2) + "B";
     if (v >= 1e6) return (v / 1e6).toFixed(2) + "M";
@@ -83,29 +84,29 @@
   }
 
   function fmtInt(n) {
-    if (n == null || !Number.isFinite(Number(n))) return "—";
+    if (n == null || !Number.isFinite(Number(n))) return "暂无";
     return Number(n).toLocaleString("en-US");
   }
 
   function fmtMs(ms) {
-    if (!ms || !Number.isFinite(Number(ms))) return "—";
+    if (!ms || !Number.isFinite(Number(ms))) return "暂无";
     const v = Number(ms);
     if (v >= 1000) return (v / 1000).toFixed(2) + "s";
     return Math.round(v) + "ms";
   }
 
   function fmtClock(iso) {
-    if (!iso) return "—";
+    if (!iso) return "暂无";
     const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return "—";
+    if (Number.isNaN(d.getTime())) return "暂无";
     const p = (n) => String(n).padStart(2, "0");
     return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
   }
 
   function fmtDateTime(iso) {
-    if (!iso) return "—";
+    if (!iso) return "暂无";
     const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return "—";
+    if (Number.isNaN(d.getTime())) return "暂无";
     const p = (n) => String(n).padStart(2, "0");
     return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
   }
@@ -114,7 +115,7 @@
     return key ? key.slice(5) : "";
   }
 
-  // ---- API -----------------------------------------------------------------
+  // API
   // The local service mints a fresh x-api-monitor-key on every start. If
   // Magpie restarted its plugin host, the already-open page still carries the
   // old key and every call answers 401. Reload once to pick up the new page
@@ -186,13 +187,22 @@
     return true;
   }
 
-  // ---- load ----------------------------------------------------------------
+  // load
+  // The first load can take a few seconds (relay probes + rate limits), so the
+  // page says what it is doing instead of showing "暂无" everywhere.
+  function setLoading(on) {
+    const el = $("loading");
+    if (el) el.hidden = !on;
+    document.body.classList.toggle("is-loading", on);
+  }
+
   async function load({ force = false } = {}) {
     if (state.busy) return;
     state.busy = true;
     const btn = $("btnRefresh");
     btn?.classList.add("is-busy");
     if (btn) btn.disabled = true;
+    if (!state.data) setLoading(true);
     try {
       const qs = new URLSearchParams();
       qs.set("days", String(state.days));
@@ -211,6 +221,7 @@
       showBanner("无法读取看板数据", e?.message || String(e), "重试", () => load({ force: true }));
     } finally {
       state.busy = false;
+      setLoading(false);
       btn?.classList.remove("is-busy");
       if (btn) btn.disabled = false;
       schedulePoll();
@@ -266,7 +277,7 @@
     return (state.data?.stations || []).find((s) => s.id === state.selectedId) || null;
   }
 
-  // ---- shared derived values ----------------------------------------------
+  // shared derived values
   function stationVisibleDays(st) {
     const daily = Array.isArray(st?.daily) ? st.daily : [];
     if (state.range === 1) return daily.slice(-1);
@@ -319,13 +330,13 @@
     return acc;
   }
 
-  // ---- render: whole page --------------------------------------------------
+  // render: whole page
   function renderAll() {
     const data = state.data;
     if (!data) return;
     $("stamp").textContent = fmtClock(data.fetchedAt);
     const metaDir = $("metaDir");
-    if (metaDir) metaDir.textContent = data.magpieDir || "—";
+    if (metaDir) metaDir.textContent = data.magpieDir || "暂无";
     renderHeader(data.stations || []);
     renderLead();
     renderTrend();
@@ -346,7 +357,7 @@
         hasBalance = true;
       }
     }
-    $("headerBalance").textContent = hasBalance ? fmtCost(balance) : "—";
+    $("headerBalance").textContent = hasBalance ? fmtCost(balance) : "暂无";
 
     const sel = $("stationSelect");
     const prev = state.selectedId;
@@ -362,8 +373,8 @@
     if (!st) {
       $("leadTitle").textContent = "你好，还没有可监控的中转站";
       $("leadRpm").textContent = "0 RPM";
-      $("pillTodayCost").textContent = "—";
-      $("pillTotalCost").textContent = "—";
+      $("pillTodayCost").textContent = "暂无";
+      $("pillTotalCost").textContent = "暂无";
       $("pillTpm").textContent = "0 TPM";
       return;
     }
@@ -371,9 +382,9 @@
     $("leadRpm").textContent = `${fmtInt(st.live?.rpm || 0)} RPM`;
     const view = todayView(st);
     const cost = view.row?.actualCost ?? null;
-    $("pillTodayCost").textContent = cost != null ? fmtCost(cost) + (view.row?.costEstimated ? "*" : "") : "—";
+    $("pillTodayCost").textContent = cost != null ? fmtCost(cost) + (view.row?.costEstimated ? "*" : "") : "暂无";
     const lt = lifetimeOf(st);
-    $("pillTotalCost").textContent = lt.actualCost != null ? fmtCost(lt.actualCost) : "—";
+    $("pillTotalCost").textContent = lt.actualCost != null ? fmtCost(lt.actualCost) : "暂无";
     $("pillTpm").textContent = `${fmtTokens(st.live?.tpm || 0)} TPM`;
     const src =
       st.usageSource === "log+local"
@@ -387,11 +398,11 @@
               : st.usageSource === "usage"
                 ? "中转站用量接口"
                 : "无数据";
-    $("metaSource").textContent = `${st.kindLabel || st.kind || "—"} · ${src}`;
+    $("metaSource").textContent = `${st.kindLabel || st.kind || "暂无"} · ${src}`;
     void stations;
   }
 
-  // ---- render: trend card --------------------------------------------------
+  // render: trend card
   function metricValue(row) {
     if (state.metric === "cost") return row.actualCost == null ? 0 : Number(row.actualCost);
     if (state.metric === "requests") return Number(row.requests || 0);
@@ -410,11 +421,11 @@
     const detail = $("chartDetail");
     if (!st) {
       host.innerHTML = `<div class="empty-note">选择上方一个中转站查看明细</div>`;
-      $("sumTotal").textContent = "—";
-      $("sumAvg").textContent = "—";
-      $("sumPeak").textContent = "—";
+      $("sumTotal").textContent = "暂无";
+      $("sumAvg").textContent = "暂无";
+      $("sumPeak").textContent = "暂无";
       $("sumPeakDate").textContent = "";
-      $("selDate").textContent = "—";
+      $("selDate").textContent = "暂无";
       detail.hidden = true;
       return;
     }
@@ -438,12 +449,12 @@
     const peak = vals[peakIdx] || 0;
     const avg = rows.length ? total / rows.length : 0;
 
-    $("sumTotal").textContent = rows.length ? metricLabel(total) : "—";
-    $("sumAvg").textContent = rows.length ? metricLabel(avg) : "—";
-    $("sumPeak").textContent = peak > 0 ? metricLabel(peak) : "—";
+    $("sumTotal").textContent = rows.length ? metricLabel(total) : "暂无";
+    $("sumAvg").textContent = rows.length ? metricLabel(avg) : "暂无";
+    $("sumPeak").textContent = peak > 0 ? metricLabel(peak) : "暂无";
     $("sumPeakDate").textContent = peak > 0 && rows[peakIdx] ? rows[peakIdx].date : "";
     const selRow = rows[selIdx];
-    $("selDate").textContent = selRow ? `${selRow.date} · ${metricLabel(metricValue(selRow))}` : "—";
+    $("selDate").textContent = selRow ? `${selRow.date} · ${metricLabel(metricValue(selRow))}` : "暂无";
     $("btnPrevDay").disabled = selIdx <= 0;
     $("btnNextDay").disabled = selIdx >= rows.length - 1;
 
@@ -489,19 +500,34 @@
         const tip = `${row.date} · ${metricLabel(v)} · 请求 ${fmtInt(row.requests)} · Token ${fmtTokens(row.totalTokens)}${row.actualCost != null ? " · 消费 " + fmtCost(row.actualCost) : ""}`;
         return `
           <g>
-            <rect class="bar-hit" data-day="${escapeHtml(row.date)}" x="${(x - gap / 2).toFixed(1)}" y="${padT}" width="${(bw + gap).toFixed(1)}" height="${plotH}"><title>${escapeHtml(tip)}</title></rect>
+            <rect class="bar-hit" data-day="${escapeHtml(row.date)}" x="${(x - gap / 2).toFixed(1)}" y="${padT}" width="${(bw + gap).toFixed(1)}" height="${plotH}" tabindex="0" role="button" aria-pressed="${active ? "true" : "false"}" aria-label="${escapeHtml(tip)}"><title>${escapeHtml(tip)}</title></rect>
             <rect class="bar${isToday ? " is-today" : ""}${active ? " is-active" : ""}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(5, bw / 2).toFixed(1)}"></rect>
             ${showLabel ? `<text class="axis-text" x="${(x + bw / 2).toFixed(1)}" y="${H - 8}" text-anchor="middle">${escapeHtml(fmtShortDate(row.date))}</text>` : ""}
           </g>`;
       })
       .join("");
 
-    host.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="近期用量趋势图">${gridLines}${bars}</svg>`;
+    host.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="group" aria-label="近期用量趋势图">${gridLines}${bars}</svg>`;
+    const selectDay = (hit) => {
+      state.selectedDate = hit.getAttribute("data-day") || "";
+      // Re-rendering drops focus, so the bar has to take it back or a keyboard
+      // user lands back on <body> after every selection.
+      state.focusDay = state.selectedDate;
+      renderTrend();
+    };
     for (const hit of host.querySelectorAll(".bar-hit")) {
-      hit.addEventListener("click", () => {
-        state.selectedDate = hit.getAttribute("data-day") || "";
-        renderTrend();
+      hit.addEventListener("click", () => selectDay(hit));
+      hit.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          selectDay(hit);
+        }
       });
+    }
+    if (state.focusDay) {
+      const target = host.querySelector(`.bar-hit[data-day="${CSS.escape(state.focusDay)}"]`);
+      state.focusDay = "";
+      if (target) target.focus();
     }
     renderChartDetail(selRow || null);
     void activeRows;
@@ -519,9 +545,9 @@
       ["输入 Token", fmtTokens(row.inputTokens)],
       ["输出 Token", fmtTokens(row.outputTokens)],
       ["缓存 Token", fmtTokens(row.cacheReadTokens)],
-      ["实际消费", row.actualCost == null ? "—" : fmtCost(row.actualCost)],
-      ["标准价", row.standardCost == null ? "—" : fmtCost(row.standardCost)],
-      ["平均响应", row.avgDurationMs ? fmtMs(row.avgDurationMs) : "—"],
+      ["实际消费", row.actualCost == null ? "暂无" : fmtCost(row.actualCost)],
+      ["标准价", row.standardCost == null ? "暂无" : fmtCost(row.standardCost)],
+      ["平均响应", row.avgDurationMs ? fmtMs(row.avgDurationMs) : "暂无"],
       ["失败请求", fmtInt(row.failed || 0)],
     ];
     host.innerHTML = items
@@ -529,7 +555,7 @@
       .join("");
   }
 
-  // ---- render: highlight cards (iCode DotNumber parity) --------------------
+  // render: highlight cards (iCode DotNumber parity)
   // Glyph bitmaps copied from iCode's dashboard DotNumber component: 5×7 dot
   // matrix per character, pitch 1, advance 6.5 (3 for '.' and ',').
   const DOT_GLYPHS = {
@@ -571,9 +597,10 @@
 
   /** Render `value` as a dot-matrix SVG inside `host`, with sr-only fallback. */
   function renderDotNumber(host, value) {
-    const text = String(value ?? "—");
+    const text = String(value ?? "暂无");
     host.title = text;
     const geo = dotNumberGeometry(text);
+    // Chinese has no dot glyph: render it as plain text so it stays readable.
     if (!geo) {
       host.innerHTML = `<span class="numeric-fallback">${escapeHtml(text)}</span>`;
       return;
@@ -593,7 +620,7 @@
   }
 
   function money2(n) {
-    if (n == null || !Number.isFinite(Number(n))) return "—";
+    if (n == null || !Number.isFinite(Number(n))) return "暂无";
     return Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
 
@@ -604,30 +631,30 @@
   function renderHero() {
     const st = selectedStation();
     if (!st) {
-      renderDotNumber($("heroBalance"), "—");
-      renderDotNumber($("heroTokens"), "—");
-      renderDotNumber($("heroRequests"), "—");
+      renderDotNumber($("heroBalance"), "暂无");
+      renderDotNumber($("heroTokens"), "暂无");
+      renderDotNumber($("heroRequests"), "暂无");
       $("heroBalancePills").innerHTML = "";
       $("heroTokenPills").innerHTML = "";
       $("heroRequestPills").innerHTML = "";
       $("heroRpm").textContent = "0 RPM";
       $("heroTpm").textContent = "0 TPM";
-      $("heroBalBadge").textContent = "—";
-      $("heroTokBadge").textContent = "总计 —";
-      $("heroReqBadge").textContent = "平均响应 —";
+      $("heroBalBadge").textContent = "暂无";
+      $("heroTokBadge").textContent = "总计 暂无";
+      $("heroReqBadge").textContent = "平均响应 暂无";
       return;
     }
     const bal = st.balance?.amount;
     const low = bal != null && Number(bal) < 1;
-    renderDotNumber($("heroBalance"), bal == null ? "—" : money2(bal));
+    renderDotNumber($("heroBalance"), bal == null ? "暂无" : money2(bal));
     $("heroBalBadge").textContent = bal == null ? "未知" : low ? "余额偏低" : "可用";
     const view = todayView(st);
     const day = view.row || {};
     const dayLabel = view.isToday ? "今日消费" : `最近一天 ${String(day.date || "").slice(5)} 消费`;
     const lt = lifetimeOf(st);
     $("heroBalancePills").innerHTML = [
-      hpill(dayLabel, day.actualCost != null ? "$" + fmtBig(day.actualCost) : "—"),
-      hpill(view.isToday ? "标准价" : "标准价", day.standardCost != null ? "$" + fmtBig(day.standardCost) : "—"),
+      hpill(dayLabel, day.actualCost != null ? "$" + fmtBig(day.actualCost) : "暂无"),
+      hpill(view.isToday ? "标准价" : "标准价", day.standardCost != null ? "$" + fmtBig(day.standardCost) : "暂无"),
       st.planName ? hpill("套餐", st.planName) : "",
     ].join("");
 
@@ -644,22 +671,22 @@
 
     renderDotNumber($("heroRequests"), localeInt(day.requests ?? 0));
     const avgMs = st.live?.avgDurationMs || day.avgDurationMs;
-    $("heroReqBadge").textContent = `平均响应 ${avgMs ? fmtMs(avgMs) : "—"}`;
+    $("heroReqBadge").textContent = `平均响应 ${avgMs ? fmtMs(avgMs) : "暂无"}`;
     const ltReq = lt.requests;
-    $("heroRequestPills").innerHTML = ltReq != null ? hpill("累计请求", localeInt(ltReq)) : hpill("平均首字", day.avgFirstTokenMs ? fmtMs(day.avgFirstTokenMs) : "—");
+    $("heroRequestPills").innerHTML = ltReq != null ? hpill("累计请求", localeInt(ltReq)) : hpill("平均首字", day.avgFirstTokenMs ? fmtMs(day.avgFirstTokenMs) : "暂无");
     $("heroRpm").textContent = `${compact(st.live?.rpm || 0)} RPM`;
     $("heroTpm").textContent = `${compact(st.live?.tpm || 0)} TPM`;
   }
 
-  // ---- render: stat cards --------------------------------------------------
+  // render: stat cards
   function renderStats() {
     const st = selectedStation();
     const stations = state.data?.stations || [];
     if (!st) {
-      $("statKeys").textContent = "—";
-      $("statCost").textContent = "—";
-      $("statTokens").textContent = "—";
-      $("statPerf").textContent = "—";
+      $("statKeys").textContent = "暂无";
+      $("statCost").textContent = "暂无";
+      $("statTokens").textContent = "暂无";
+      $("statPerf").textContent = "暂无";
       return;
     }
     const view = todayView(st);
@@ -676,22 +703,22 @@
     $("statKeyBar").style.width = `${Math.max(4, Math.min(100, rate))}%`;
 
     $("statCostBadge").textContent = view.isToday ? (today.costEstimated ? "估算" : "实际") : `最近一天 ${String(today.date || "").slice(5)}`;
-    $("statCost").textContent = today.actualCost != null ? fmtCost(today.actualCost) : "—";
-    $("statCostSub").innerHTML = `累计消费 <b>${lt.actualCost != null ? fmtCost(lt.actualCost) : "—"}</b>`;
-    $("statCostSub2").innerHTML = `标准价 <b>${today.standardCost != null ? fmtCost(today.standardCost) : "—"}</b>`;
+    $("statCost").textContent = today.actualCost != null ? fmtCost(today.actualCost) : "暂无";
+    $("statCostSub").innerHTML = `累计消费 <b>${lt.actualCost != null ? fmtCost(lt.actualCost) : "暂无"}</b>`;
+    $("statCostSub2").innerHTML = `标准价 <b>${today.standardCost != null ? fmtCost(today.standardCost) : "暂无"}</b>`;
     void keyed;
     const totalTok = lt.totalTokens != null ? lt.totalTokens : st.period?.totalTokens ?? today.totalTokens ?? 0;
     $("statTokens").textContent = fmtTokens(totalTok);
     $("statTokensSub").innerHTML = `输入 <b>${fmtTokens(today.inputTokens ?? 0)}</b> · 输出 <b>${fmtTokens(today.outputTokens ?? 0)}</b> · 缓存 <b>${fmtTokens(today.cacheReadTokens ?? 0)}</b>`;
 
     const perfs = st.live?.avgDurationMs || today.avgDurationMs;
-    $("statPerf").textContent = perfs ? fmtMs(perfs) : "—";
+    $("statPerf").textContent = perfs ? fmtMs(perfs) : "暂无";
     $("statPerfSub").textContent = st.live?.avgDurationBasis
       ? `${fmtInt(st.live?.rpm || 0)} RPM · ${fmtTokens(st.live?.tpm || 0)} TPM · ${st.live.avgDurationBasis}`
       : `${fmtInt(st.live?.rpm || 0)} RPM · ${fmtTokens(st.live?.tpm || 0)} TPM`;
   }
 
-  // ---- render: breakdown by station ---------------------------------------
+  // render: breakdown by station
   function renderBreakdown(stations) {
     const host = $("breakdownList");
     $("breakdownNote").textContent = `${stations.length} 个中转站`;
@@ -712,12 +739,12 @@
               <span class="bd-name">${escapeHtml(s.name)}</span>
               <span class="bd-tag">${escapeHtml(s.kindLabel || s.kind || "未知")}</span>
             </div>
-            <div class="bd-cost">${cost != null ? escapeHtml(fmtCost(cost)) + (today.costEstimated ? "*" : "") : "—"} <span style="font-size:11px;font-weight:500;color:var(--muted)">${costLabel}</span></div>
+            <div class="bd-cost">${cost != null ? escapeHtml(fmtCost(cost)) + (today.costEstimated ? "*" : "") : "暂无"} <span style="font-size:11px;font-weight:500;color:var(--muted)">${costLabel}</span></div>
             <div class="bd-rows">
-              <span>余额 <b>${bal != null ? escapeHtml(fmtCost(bal)) : "—"}</b></span>
+              <span>余额 <b>${bal != null ? escapeHtml(fmtCost(bal)) : "暂无"}</b></span>
               <span>请求 <b>${escapeHtml(fmtInt(today.requests ?? 0))}</b></span>
               <span>Token <b>${escapeHtml(fmtTokens(today.totalTokens ?? 0))}</b></span>
-              <span>周期 <b>${s.period?.actualCost != null ? escapeHtml(fmtCost(s.period.actualCost)) : "—"}</b></span>
+              <span>周期 <b>${s.period?.actualCost != null ? escapeHtml(fmtCost(s.period.actualCost)) : "暂无"}</b></span>
             </div>
             ${s.errors?.[0]?.message ? `<div class="bd-err">${escapeHtml(s.errors[0].message)}${s.stale ? " · 显示上次数据" : ""}</div>` : ""}
           </button>`;
@@ -745,7 +772,7 @@
     renderAdmin();
   }
 
-  // ---- render: models ------------------------------------------------------
+  // render: models
   function renderModels() {
     const st = selectedStation();
     const body = $("modelBody");
@@ -773,14 +800,14 @@
           <td class="model">${escapeHtml(m.model)}</td>
           <td class="num">${fmtInt(m.requests)}</td>
           <td class="num">${fmtTokens(m.totalTokens)}</td>
-          <td class="num actual">${m.actualCost != null ? fmtCost(m.actualCost) : "—"}</td>
-          <td class="num standard">${m.standardCost != null ? fmtCost(m.standardCost) : "—"}</td>
+          <td class="num actual">${m.actualCost != null ? fmtCost(m.actualCost) : "暂无"}</td>
+          <td class="num standard">${m.standardCost != null ? fmtCost(m.standardCost) : "暂无"}</td>
         </tr>`,
       )
       .join("");
   }
 
-  // ---- render: recent ------------------------------------------------------
+  // render: recent
   function renderRecent() {
     const st = selectedStation();
     const host = $("recentList");
@@ -794,7 +821,7 @@
     const items = shown
       .map((r) => {
         const std = r.standardCost != null ? ` / 标准价 ${fmtCost(r.standardCost)}` : "";
-        const cost = r.actualCost != null ? `${fmtCost(r.actualCost)}${std}` : r.failed ? "失败" : "—";
+        const cost = r.actualCost != null ? `${fmtCost(r.actualCost)}${std}` : r.failed ? "失败" : "暂无";
         const tokens = r.totalTokens != null ? `${fmtInt(r.totalTokens)} tokens` : "";
         return `
           <li class="recent-item${r.failed ? " is-failed" : ""}">
@@ -820,7 +847,7 @@
     });
   }
 
-  // ---- controls ------------------------------------------------------------
+  // controls
   function bindMetric() {
     for (const btn of document.querySelectorAll("[data-metric]")) {
       btn.addEventListener("click", () => {
@@ -898,7 +925,7 @@
     });
   }
 
-  // ---- manual stations dialog ----------------------------------------------
+  // manual stations dialog
   function renderManualList() {
     const host = $("manualList");
     if (!state.manual.length) {
@@ -1008,7 +1035,7 @@
     });
   }
 
-  // ---- management panel (read-only) -----------------------------------------
+  // management panel (read-only)
   function renderAdmin() {
     const st = selectedStation();
     const card = $("adminCard");
@@ -1075,7 +1102,7 @@
             poolRows.length
               ? `<ul class="admin-list">${poolRows
                   .map(
-                    (p) => `<li><span class="al-main">${escapeHtml(p.model)} <em>${escapeHtml(p.tokenName)}</em></span><span class="al-side">${escapeHtml(p.health || "—")} · ${escapeHtml(String(p.activeChannels))}/${escapeHtml(String(p.channels))} 渠道</span></li>`,
+                    (p) => `<li><span class="al-main">${escapeHtml(p.model)} <em>${escapeHtml(p.tokenName)}</em></span><span class="al-side">${escapeHtml(p.health || "暂无")} · ${escapeHtml(String(p.activeChannels))}/${escapeHtml(String(p.channels))} 渠道</span></li>`,
                   )
                   .join("")}</ul>`
               : empty("暂无路由池")
@@ -1231,7 +1258,7 @@
     });
   }
 
-  // ---- boot ----------------------------------------------------------------
+  // boot
   bindMetric();
   bindRange();
   bindDayStepper();

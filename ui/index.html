@@ -28,7 +28,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M3 7h17v13H3V7zm0 0V4h15v3m-2 5h5v4h-5v-4z"/>
           </svg>
-          <b id="headerBalance">—</b>
+          <b id="headerBalance">暂无</b>
         </span>
         <label class="station-pick">
           <span class="sr-only">选择中转站</span>
@@ -45,6 +45,11 @@
   </header>
 
   <main class="app-main">
+    <div id="loading" class="loading" role="status" aria-live="polite">
+      <span class="loading-spin" aria-hidden="true"></span>
+      <span id="loadingText">正在读取中转站用量数据…</span>
+    </div>
+
     <div id="banner" class="banner" role="alert" hidden>
       <div class="banner-body">
         <div id="bannerTitle" class="banner-title"></div>
@@ -58,18 +63,18 @@
     <header class="dash-lead">
       <div class="lead-main">
         <div class="lead-title">
-          <h2 id="leadTitle">你好，—</h2>
+          <h2 id="leadTitle">你好，暂无数据</h2>
           <span id="leadRpm" class="pill pill-rpm">0 RPM</span>
         </div>
         <p class="lead-sub">个人用量、模型分布与账户消费概览</p>
         <div class="lead-pills">
-          <span class="pill">今日消费 <b id="pillTodayCost">—</b></span>
-          <span class="pill">累计消费 <b id="pillTotalCost">—</b></span>
+          <span class="pill">今日消费 <b id="pillTodayCost">暂无</b></span>
+          <span class="pill">累计消费 <b id="pillTotalCost">暂无</b></span>
           <span class="pill">实时吞吐 <b id="pillTpm">0 TPM</b></span>
         </div>
       </div>
       <div class="lead-side">
-        <span class="updated">更新于 <b id="stamp">—</b></span>
+        <span class="updated">更新于 <b id="stamp">暂无</b></span>
         <button id="btnRefresh" class="btn btn-refresh" type="button">
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M16 10a6 6 0 1 1-1.8-4.3"/><path d="M16 3.5V7h-3.5"/>
@@ -94,30 +99,27 @@
           <button class="seg-btn" type="button" role="radio" data-range="7" aria-checked="true">7 天</button>
           <button class="seg-btn" type="button" role="radio" data-range="30" aria-checked="false">30 天</button>
         </div>
-        <div class="seg seg-static" role="radiogroup" aria-label="统计粒度">
-          <button class="seg-btn" type="button" role="radio" aria-checked="true" aria-disabled="true" title="按天统计">按天</button>
-          <button class="seg-btn" type="button" role="radio" aria-checked="false" aria-disabled="true" title="用量接口不提供按小时数据">按小时</button>
-        </div>
+        <span class="granularity-note">按天统计</span>
       </div>
 
       <div class="trend-summary">
         <div class="summary-items">
-          <span>区间合计 <b id="sumTotal">—</b></span>
-          <span>日均 <b id="sumAvg">—</b></span>
-          <span>峰值 <b id="sumPeak">—</b> <span id="sumPeakDate" class="summary-date"></span></span>
+          <span>区间合计 <b id="sumTotal">暂无</b></span>
+          <span>日均 <b id="sumAvg">暂无</b></span>
+          <span>峰值 <b id="sumPeak">暂无</b> <span id="sumPeakDate" class="summary-date"></span></span>
         </div>
         <div class="date-stepper">
           <button id="btnPrevDay" class="step-btn" type="button" aria-label="前一天">
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5l-5 5 5 5"/></svg>
           </button>
-          <span id="selDate" class="sel-date">—</span>
+          <span id="selDate" class="sel-date">暂无</span>
           <button id="btnNextDay" class="step-btn" type="button" aria-label="后一天">
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5l5 5-5 5"/></svg>
           </button>
         </div>
       </div>
 
-      <div id="chart" class="chart" role="img" aria-label="近期用量趋势图"></div>
+      <div id="chart" class="chart" role="group" aria-label="近期用量趋势图，按天统计，可用 Tab 选中某一天"></div>
 
       <div class="trend-foot">
         <button id="btnDetail" class="detail-toggle" type="button" aria-expanded="false">▸ Token 明细</button>
@@ -132,7 +134,7 @@
           <p>余额</p>
           <small id="heroBalBadge">可用</small>
         </header>
-        <div id="heroBalance" class="dot-number" title="—"></div>
+        <div id="heroBalance" class="dot-number" title="暂无"></div>
         <div id="heroBalancePills" class="highlight-details"></div>
         <div class="matrix" aria-hidden="true"></div>
       </article>
@@ -141,9 +143,9 @@
         <header>
           <span>02</span>
           <p>今日 Token</p>
-          <small id="heroTokBadge">总计 —</small>
+          <small id="heroTokBadge">总计 暂无</small>
         </header>
-        <div id="heroTokens" class="dot-number" title="—"></div>
+        <div id="heroTokens" class="dot-number" title="暂无"></div>
         <div id="heroTokenPills" class="highlight-details"></div>
         <div class="matrix" aria-hidden="true"></div>
       </article>
@@ -152,9 +154,9 @@
         <header>
           <span>03</span>
           <p>今日请求</p>
-          <small id="heroReqBadge">平均响应 —</small>
+          <small id="heroReqBadge">平均响应 暂无</small>
         </header>
-        <div id="heroRequests" class="dot-number" title="—"></div>
+        <div id="heroRequests" class="dot-number" title="暂无"></div>
         <div id="heroRequestPills" class="highlight-details"></div>
         <footer>
           <span id="heroRpm">0 RPM</span>
@@ -170,10 +172,10 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M15.75 5.25a3 3 0 0 1 3 3m3 0a6 6 0 0 1-7.03 5.91c-.56-.1-1.16.03-1.56.43L10.5 17.25H8.25v2.25H6v2.25H2.25v-2.82c0-.6.24-1.17.66-1.59l6.5-6.5c.4-.4.52-1 .43-1.56a6 6 0 1 1 9.9-4.03z"/></svg>
           </span>
           <span class="stat-label">API 密钥</span>
-          <span id="statKeyBadge" class="stat-badge">—</span>
+          <span id="statKeyBadge" class="stat-badge">暂无</span>
         </div>
-        <div class="stat-value" id="statKeys">—</div>
-        <div class="stat-sub" id="statKeySub">—</div>
+        <div class="stat-value" id="statKeys">暂无</div>
+        <div class="stat-sub" id="statKeySub">暂无</div>
         <div class="stat-bar" aria-hidden="true"><i id="statKeyBar" style="width:0%"></i></div>
       </article>
 
@@ -185,9 +187,9 @@
           <span class="stat-label">今日消费</span>
           <span id="statCostBadge" class="stat-badge">实际</span>
         </div>
-        <div class="stat-value" id="statCost">—</div>
-        <div class="stat-sub" id="statCostSub">—</div>
-        <div class="stat-sub" id="statCostSub2">—</div>
+        <div class="stat-value" id="statCost">暂无</div>
+        <div class="stat-sub" id="statCostSub">暂无</div>
+        <div class="stat-sub" id="statCostSub2">暂无</div>
       </article>
 
       <article class="stat-card">
@@ -198,20 +200,20 @@
           <span class="stat-label">累计 Token</span>
           <span class="stat-badge">总计</span>
         </div>
-        <div class="stat-value" id="statTokens">—</div>
-        <div class="stat-sub" id="statTokensSub">—</div>
+        <div class="stat-value" id="statTokens">暂无</div>
+        <div class="stat-sub" id="statTokensSub">暂无</div>
       </article>
 
       <article class="stat-card">
         <div class="stat-head">
           <span class="stat-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
           </span>
           <span class="stat-label">性能指标</span>
           <span class="stat-badge">平均响应</span>
         </div>
-        <div class="stat-value" id="statPerf">—</div>
-        <div class="stat-sub" id="statPerfSub">—</div>
+        <div class="stat-value" id="statPerf">暂无</div>
+        <div class="stat-sub" id="statPerfSub">暂无</div>
       </article>
     </section>
 
@@ -300,8 +302,8 @@
     <section class="card about-card" aria-labelledby="aboutTitle" id="about">
       <div class="card-head"><h3 id="aboutTitle">数据说明</h3></div>
       <div id="aboutBody" class="meta-row">
-        <span>数据来源 <code id="metaSource">—</code></span>
-        <span>Magpie 目录 <code id="metaDir">—</code></span>
+        <span>数据来源 <code id="metaSource">暂无</code></span>
+        <span>Magpie 目录 <code id="metaDir">暂无</code></span>
         <span>轮询 <code>每 30 秒</code></span>
         <span>上游请求 <code>只读 GET</code></span>
       </div>
