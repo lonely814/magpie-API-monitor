@@ -1,6 +1,6 @@
 {
   "name": "magpie-api-monitor",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Sidebar dashboard for API relay stations inside Magpie: reads the API keys Magpie already has, shows balance, today/7-day usage, model breakdown and recent requests for iCode and New-API style relays.",
   "type": "module",
   "main": "./index.mjs",
