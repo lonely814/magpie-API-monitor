@@ -48,13 +48,6 @@
   const escapeHtml = (s) =>
     String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
-  function fmtMoney(n, digits = 2) {
-    if (n == null || !Number.isFinite(Number(n))) return "暂无";
-    const v = Number(n);
-    const d = Math.abs(v) >= 1 ? 2 : 4;
-    return "$" + v.toFixed(Math.max(digits, d));
-  }
-
   // Dashboard-style money: keep 4 decimals for small values (iCode shows 4.9932).
   function fmtCost(n) {
     if (n == null || !Number.isFinite(Number(n))) return "暂无";
@@ -284,10 +277,6 @@
     return daily;
   }
 
-  function costOf(st) {
-    return st.today?.actualCost ?? null;
-  }
-
   /**
    * "Today" bucket for display: st.today when it has rows, otherwise the most
    * recent day in the window that does (e.g. right after local midnight).
@@ -369,7 +358,6 @@
 
   function renderLead() {
     const st = selectedStation();
-    const stations = state.data?.stations || [];
     if (!st) {
       $("leadTitle").textContent = "你好，还没有可监控的中转站";
       $("leadRpm").textContent = "0 RPM";
@@ -399,7 +387,6 @@
                 ? "中转站用量接口"
                 : "无数据";
     $("metaSource").textContent = `${st.kindLabel || st.kind || "暂无"} · ${src}`;
-    void stations;
   }
 
   // render: trend card
@@ -431,7 +418,6 @@
     }
 
     const rows = stationVisibleDays(st);
-    const activeRows = rows.filter((r) => metricValue(r) > 0 || r.requests > 0);
     const vals = rows.map(metricValue);
 
     // Keep the selected date inside the visible window; default to the latest
@@ -530,7 +516,6 @@
       if (target) target.focus();
     }
     renderChartDetail(selRow || null);
-    void activeRows;
   }
 
   function renderChartDetail(row) {
@@ -654,7 +639,7 @@
     const lt = lifetimeOf(st);
     $("heroBalancePills").innerHTML = [
       hpill(dayLabel, day.actualCost != null ? "$" + fmtBig(day.actualCost) : "暂无"),
-      hpill(view.isToday ? "标准价" : "标准价", day.standardCost != null ? "$" + fmtBig(day.standardCost) : "暂无"),
+      hpill("标准价", day.standardCost != null ? "$" + fmtBig(day.standardCost) : "暂无"),
       st.planName ? hpill("套餐", st.planName) : "",
     ].join("");
 
@@ -706,7 +691,6 @@
     $("statCost").textContent = today.actualCost != null ? fmtCost(today.actualCost) : "暂无";
     $("statCostSub").innerHTML = `累计消费 <b>${lt.actualCost != null ? fmtCost(lt.actualCost) : "暂无"}</b>`;
     $("statCostSub2").innerHTML = `标准价 <b>${today.standardCost != null ? fmtCost(today.standardCost) : "暂无"}</b>`;
-    void keyed;
     const totalTok = lt.totalTokens != null ? lt.totalTokens : st.period?.totalTokens ?? today.totalTokens ?? 0;
     $("statTokens").textContent = fmtTokens(totalTok);
     $("statTokensSub").innerHTML = `输入 <b>${fmtTokens(today.inputTokens ?? 0)}</b> · 输出 <b>${fmtTokens(today.outputTokens ?? 0)}</b> · 缓存 <b>${fmtTokens(today.cacheReadTokens ?? 0)}</b>`;
@@ -1049,7 +1033,7 @@
     }
     card.hidden = false;
     // A saved credential whose fetch failed: show the error and offer config.
-    if (!admin.ok && (!admin.account || admin.ok === false)) {
+    if (admin.ok === false) {
       $("adminNote").textContent = admin.origin || st.origin;
       const errs = Array.isArray(admin.errors) ? admin.errors : [];
       body.innerHTML = `<div class="empty-text">${escapeHtml(errs[0]?.message || "无法读取管理数据，请检查系统访问令牌与用户 ID")}</div>`;

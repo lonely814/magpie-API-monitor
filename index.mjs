@@ -15,38 +15,32 @@ function portOf(options) {
   return Number.isInteger(n) && n > 0 && n < 65536 ? n : undefined;
 }
 
+function launch(input, options) {
+  return startServer({
+    port: portOf(options),
+    configDir: input?.directory,
+    options: options || {},
+  });
+}
+
 export default {
   id: "magpie-api-monitor",
   server: async (input, options) => {
     const key = optionsKey(options);
+    const fail = (error) => {
+      started = null;
+      startedKey = "";
+      throw error;
+    };
     if (!started) {
-      started = startServer({
-        port: portOf(options),
-        configDir: input?.directory,
-        options: options || {},
-      }).catch((error) => {
-        started = null;
-        startedKey = "";
-        throw error;
-      });
+      started = launch(input, options).catch(fail);
       startedKey = key;
     } else if (key !== startedKey) {
-      const previous = started;
       startedKey = key;
-      started = previous
+      started = started
         .then((s) => s.close())
-        .then(() =>
-          startServer({
-            port: portOf(options),
-            configDir: input?.directory,
-            options: options || {},
-          }),
-        )
-        .catch((error) => {
-          started = null;
-          startedKey = "";
-          throw error;
-        });
+        .then(() => launch(input, options))
+        .catch(fail);
     }
     const s = await started;
     return { port: s.port };
